@@ -29,7 +29,9 @@ WHERE user_id = sqlc.arg('user_id')
   AND (sqlc.narg('q')::text IS NULL
        OR to_tsvector('russian', title) @@ websearch_to_tsquery('russian', sqlc.narg('q'))
        OR EXISTS (SELECT 1 FROM transcripts t WHERE t.recording_id = recordings.id
-                  AND to_tsvector('russian', t.text) @@ websearch_to_tsquery('russian', sqlc.narg('q'))))
+                  AND to_tsvector('russian', t.text) @@ websearch_to_tsquery('russian', sqlc.narg('q')))
+       OR EXISTS (SELECT 1 FROM analyses a WHERE a.recording_id = recordings.id
+                  AND to_tsvector('russian', a.title || ' ' || a.summary) @@ websearch_to_tsquery('russian', sqlc.narg('q'))))
   AND (sqlc.narg('cursor_created_at')::timestamptz IS NULL
        OR (created_at, id) < (sqlc.narg('cursor_created_at')::timestamptz, sqlc.narg('cursor_id')::uuid))
 ORDER BY created_at DESC, id DESC
@@ -52,26 +54,107 @@ UPDATE recordings SET
     progress        = sqlc.narg('progress'),
     playback_key    = sqlc.narg('playback_key'),
     playback_bytes  = sqlc.narg('playback_bytes'),
-    peaks           = sqlc.arg('peaks')
+    peaks           = sqlc.arg('peaks'),
+    model_preset    = sqlc.arg('model_preset')
 WHERE id = sqlc.arg('id')
 RETURNING *;
 
--- Распознавания, которые давно не подают признаков жизни; SKIP LOCKED — копии api не мешают друг другу.
--- name: LockStalledTranscriptions :many
-SELECT * FROM recordings WHERE status = 'transcribing' AND updated_at < $1
-ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED;
+-- Обработки в статусе status, которые давно не подают признаков жизни; SKIP LOCKED — копии api не мешают
+-- друг другу. Статус — 'transcribing' или 'analyzing' (под них частичные индексы).
+-- name: LockStalledRecordings :many
+SELECT * FROM recordings WHERE status = sqlc.arg('status') AND updated_at < sqlc.arg('before')
+ORDER BY updated_at LIMIT sqlc.arg('row_limit') FOR UPDATE SKIP LOCKED;
+
+-- Выжимка и счётчики задач для карточек списка.
+-- name: RecordingExtras :many
+SELECT r.id,
+       left(a.summary, 300)::text AS summary_preview,
+       (SELECT count(*) FROM tasks t WHERE t.recording_id = r.id AND t.status = 'suggested')::int AS suggested,
+       (SELECT count(*) FROM tasks t WHERE t.recording_id = r.id AND t.status = 'accepted')::int AS accepted
+FROM recordings r JOIN analyses a ON a.recording_id = r.id
+WHERE r.id = ANY(sqlc.arg('ids')::uuid[]);
 
 -- ─── расшифровки
 
 -- name: UpsertTranscript :exec
-INSERT INTO transcripts (recording_id, text, language, model, segments)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO transcripts (recording_id, text, language, model, segments, s3_key)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (recording_id) DO UPDATE SET
     text = EXCLUDED.text, language = EXCLUDED.language, model = EXCLUDED.model,
-    segments = EXCLUDED.segments, created_at = now();
+    segments = EXCLUDED.segments, s3_key = EXCLUDED.s3_key, created_at = now();
 
 -- name: GetTranscript :one
 SELECT * FROM transcripts WHERE recording_id = $1;
+
+-- ─── разборы, задачи, идеи
+
+-- name: UpsertAnalysis :exec
+INSERT INTO analyses (recording_id, title, category, summary, key_points, uncertainties, model, model_preset, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (recording_id) DO UPDATE SET
+    title = EXCLUDED.title, category = EXCLUDED.category, summary = EXCLUDED.summary,
+    key_points = EXCLUDED.key_points, uncertainties = EXCLUDED.uncertainties, model = EXCLUDED.model,
+    model_preset = EXCLUDED.model_preset, created_at = EXCLUDED.created_at;
+
+-- name: GetAnalysis :one
+SELECT * FROM analyses WHERE recording_id = $1;
+
+-- name: RecordingTasks :many
+SELECT * FROM tasks WHERE recording_id = $1 ORDER BY created_at DESC, id DESC;
+
+-- name: RecordingTasksForUpdate :many
+SELECT * FROM tasks WHERE recording_id = $1 ORDER BY created_at DESC, id DESC FOR UPDATE;
+
+-- name: DeleteTasks :exec
+DELETE FROM tasks WHERE id = ANY(sqlc.arg('ids')::uuid[]);
+
+-- name: InsertTask :exec
+INSERT INTO tasks (id, recording_id, user_id, text, evidence, due_hint, due_at, due_has_time, segment_start, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10);
+
+-- Задачи пользователя без записей из корзины. Курсор — (created_at, id) последней задачи страницы.
+-- name: ListTasks :many
+SELECT t.*, r.title AS recording_title FROM tasks t JOIN recordings r ON r.id = t.recording_id
+WHERE t.user_id = sqlc.arg('user_id') AND r.deleted_at IS NULL
+  AND (sqlc.narg('status')::text IS NULL OR t.status = sqlc.narg('status'))
+  AND (sqlc.narg('recording_id')::uuid IS NULL OR t.recording_id = sqlc.narg('recording_id'))
+  AND (sqlc.narg('due_from')::timestamptz IS NULL OR t.due_at >= sqlc.narg('due_from'))
+  AND (sqlc.narg('due_to')::timestamptz IS NULL OR t.due_at < sqlc.narg('due_to'))
+  AND (sqlc.narg('cursor_created_at')::timestamptz IS NULL
+       OR (t.created_at, t.id) < (sqlc.narg('cursor_created_at')::timestamptz, sqlc.narg('cursor_id')::uuid))
+ORDER BY t.created_at DESC, t.id DESC
+LIMIT sqlc.arg('row_limit');
+
+-- Задача пользователя (запись не в корзине).
+-- name: GetTaskForUpdate :one
+SELECT t.*, r.title AS recording_title FROM tasks t JOIN recordings r ON r.id = t.recording_id
+WHERE t.id = $1 AND t.user_id = $2 AND r.deleted_at IS NULL
+FOR UPDATE OF t;
+
+-- name: SaveTask :one
+UPDATE tasks SET text = $2, due_hint = $3, due_at = $4, due_has_time = $5, status = $6, edited = $7
+WHERE id = $1
+RETURNING updated_at;
+
+-- name: DeleteRecordingIdeas :exec
+DELETE FROM ideas WHERE recording_id = $1;
+
+-- name: InsertIdea :exec
+INSERT INTO ideas (id, recording_id, user_id, text, created_at) VALUES ($1, $2, $3, $4, $5);
+
+-- name: RecordingIdeas :many
+SELECT text FROM ideas WHERE recording_id = $1 ORDER BY created_at DESC, id DESC;
+
+-- name: ListIdeas :many
+SELECT i.*, r.title AS recording_title FROM ideas i JOIN recordings r ON r.id = i.recording_id
+WHERE i.user_id = sqlc.arg('user_id') AND r.deleted_at IS NULL
+  AND (sqlc.narg('cursor_created_at')::timestamptz IS NULL
+       OR (i.created_at, i.id) < (sqlc.narg('cursor_created_at')::timestamptz, sqlc.narg('cursor_id')::uuid))
+ORDER BY i.created_at DESC, i.id DESC
+LIMIT sqlc.arg('row_limit');
+
+-- name: UserTimezone :one
+SELECT timezone FROM users WHERE id = $1;
 
 -- ─── inbox
 

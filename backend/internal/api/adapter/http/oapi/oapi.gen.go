@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oapi-codegen/nullable"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -464,6 +465,51 @@ func (e GetHealth200JSONResponseBodyStatus) Valid() bool {
 	}
 }
 
+// Defines values for ExportRecordingParamsSection.
+const (
+	ExportRecordingParamsSectionAll        ExportRecordingParamsSection = "all"
+	ExportRecordingParamsSectionIdeas      ExportRecordingParamsSection = "ideas"
+	ExportRecordingParamsSectionSummary    ExportRecordingParamsSection = "summary"
+	ExportRecordingParamsSectionTasks      ExportRecordingParamsSection = "tasks"
+	ExportRecordingParamsSectionTranscript ExportRecordingParamsSection = "transcript"
+)
+
+// Valid indicates whether the value is a known member of the ExportRecordingParamsSection enum.
+func (e ExportRecordingParamsSection) Valid() bool {
+	switch e {
+	case ExportRecordingParamsSectionAll:
+		return true
+	case ExportRecordingParamsSectionIdeas:
+		return true
+	case ExportRecordingParamsSectionSummary:
+		return true
+	case ExportRecordingParamsSectionTasks:
+		return true
+	case ExportRecordingParamsSectionTranscript:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ExportRecordingParamsFormat.
+const (
+	ExportRecordingParamsFormatMd  ExportRecordingParamsFormat = "md"
+	ExportRecordingParamsFormatTxt ExportRecordingParamsFormat = "txt"
+)
+
+// Valid indicates whether the value is a known member of the ExportRecordingParamsFormat enum.
+func (e ExportRecordingParamsFormat) Valid() bool {
+	switch e {
+	case ExportRecordingParamsFormatMd:
+		return true
+	case ExportRecordingParamsFormatTxt:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateUploadJSONBodySource.
 const (
 	CreateUploadJSONBodySourceAppRecording CreateUploadJSONBodySource = "app_recording"
@@ -569,6 +615,14 @@ type Error struct {
 // Id defines model for Id.
 type Id = openapi_types.UUID
 
+// Idea defines model for Idea.
+type Idea struct {
+	CreatedAt      time.Time `json:"created_at"`
+	RecordingId    Id        `json:"recording_id"`
+	RecordingTitle string    `json:"recording_title"`
+	Text           string    `json:"text"`
+}
+
 // IssuedCode defines model for IssuedCode.
 type IssuedCode struct {
 	// Code Example: 4821 0937
@@ -598,6 +652,20 @@ type Me struct {
 
 // MeRole defines model for Me.Role.
 type MeRole string
+
+// ModelPreset defines model for ModelPreset.
+type ModelPreset struct {
+	Available bool `json:"available"`
+
+	// Description Example: Медленнее, лучше на длинных встречах
+	Description *string `json:"description,omitempty"`
+
+	// Id Example: smart
+	Id string `json:"id"`
+
+	// Title Example: Подробно
+	Title string `json:"title"`
+}
 
 // ProcessingError defines model for ProcessingError.
 type ProcessingError struct {
@@ -707,18 +775,29 @@ type SessionCreated struct {
 type Task struct {
 	CreatedAt time.Time `json:"created_at"`
 
+	// DueAt Срок, когда он назван в записи: «в пятницу» превращается в дату относительно recorded_at (или created_at)
+	// по часовому поясу пользователя. Без названного времени — 09:00 по поясу пользователя и due_has_time=false.
+	// Принятая задача со сроком — подтверждённое напоминание: приложение ставит локальное уведомление на due_at.
+	DueAt *time.Time `json:"due_at"`
+
+	// DueHasTime Время названо в записи (или задано пользователем); иначе показывать только дату
+	DueHasTime bool `json:"due_has_time"`
+
 	// DueHint Исходная формулировка срока или пустая строка. Дата не выдумывается.
 	DueHint string `json:"due_hint"`
 	Edited  *bool  `json:"edited,omitempty"`
 
 	// Evidence Основание в записи
-	Evidence       string     `json:"evidence"`
-	Id             Id         `json:"id"`
-	RecordingId    Id         `json:"recording_id"`
-	RecordingTitle *string    `json:"recording_title,omitempty"`
-	Status         TaskStatus `json:"status"`
-	Text           string     `json:"text"`
-	UpdatedAt      *time.Time `json:"updated_at,omitempty"`
+	Evidence       string  `json:"evidence"`
+	Id             Id      `json:"id"`
+	RecordingId    Id      `json:"recording_id"`
+	RecordingTitle *string `json:"recording_title,omitempty"`
+
+	// SegmentStart Момент записи в секундах, где сказано о задаче («▶ 0:41»)
+	SegmentStart *float32   `json:"segment_start"`
+	Status       TaskStatus `json:"status"`
+	Text         string     `json:"text"`
+	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
 }
 
 // TaskStatus defines model for TaskStatus.
@@ -873,6 +952,12 @@ type GetHealth200JSONResponseBodyRegistrationMode string
 // GetHealth200JSONResponseBodyStatus defines model for GetHealth200JSONResponseBody.Status.
 type GetHealth200JSONResponseBodyStatus string
 
+// ListIdeasParams defines parameters for ListIdeas.
+type ListIdeasParams struct {
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // PatchMeJSONBody defines body for PatchMe for application/json ContentType.
 type PatchMeJSONBody struct {
 	// DefaultModelPreset id из GET /models
@@ -904,6 +989,49 @@ type PatchRecordingJSONBody struct {
 	Category *string `json:"category,omitempty"`
 	Favorite *bool   `json:"favorite,omitempty"`
 	Title    *string `json:"title,omitempty"`
+}
+
+// ExportRecordingParams defines parameters for ExportRecording.
+type ExportRecordingParams struct {
+	Section *ExportRecordingParamsSection `form:"section,omitempty" json:"section,omitempty"`
+	Format  *ExportRecordingParamsFormat  `form:"format,omitempty" json:"format,omitempty"`
+}
+
+// ExportRecordingParamsSection defines parameters for ExportRecording.
+type ExportRecordingParamsSection string
+
+// ExportRecordingParamsFormat defines parameters for ExportRecording.
+type ExportRecordingParamsFormat string
+
+// ReanalyzeRecordingJSONBody defines body for ReanalyzeRecording for application/json ContentType.
+type ReanalyzeRecordingJSONBody struct {
+	ModelPreset string `json:"model_preset"`
+}
+
+// ListTasksParams defines parameters for ListTasks.
+type ListTasksParams struct {
+	Status      *TaskStatus `form:"status,omitempty" json:"status,omitempty"`
+	RecordingId *Id         `form:"recording_id,omitempty" json:"recording_id,omitempty"`
+
+	// DueFrom Только задачи со сроком не раньше (для календаря)
+	DueFrom *time.Time `form:"due_from,omitempty" json:"due_from,omitempty"`
+
+	// DueTo Только задачи со сроком раньше
+	DueTo  *time.Time `form:"due_to,omitempty" json:"due_to,omitempty"`
+	Cursor *Cursor    `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit  *Limit     `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// PatchTaskJSONBody defines body for PatchTask for application/json ContentType.
+type PatchTaskJSONBody struct {
+	// DueAt null — убрать срок и напоминание
+	DueAt nullable.Nullable[time.Time] `json:"due_at"`
+
+	// DueHasTime По умолчанию true, если задан due_at
+	DueHasTime *bool       `json:"due_has_time,omitempty"`
+	DueHint    *string     `json:"due_hint,omitempty"`
+	Status     *TaskStatus `json:"status,omitempty"`
+	Text       *string     `json:"text,omitempty"`
 }
 
 // CreateUploadJSONBody defines body for CreateUpload for application/json ContentType.
@@ -962,6 +1090,12 @@ type PatchMeJSONRequestBody PatchMeJSONBody
 // PatchRecordingJSONRequestBody defines body for PatchRecording for application/json ContentType.
 type PatchRecordingJSONRequestBody PatchRecordingJSONBody
 
+// ReanalyzeRecordingJSONRequestBody defines body for ReanalyzeRecording for application/json ContentType.
+type ReanalyzeRecordingJSONRequestBody ReanalyzeRecordingJSONBody
+
+// PatchTaskJSONRequestBody defines body for PatchTask for application/json ContentType.
+type PatchTaskJSONRequestBody PatchTaskJSONBody
+
 // CreateUploadJSONRequestBody defines body for CreateUpload for application/json ContentType.
 type CreateUploadJSONRequestBody CreateUploadJSONBody
 
@@ -1012,6 +1146,9 @@ type ServerInterface interface {
 	// GetHealth Проверка доступности сервера
 	// (GET /api/v1/health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// ListIdeas Идеи из всех записей
+	// (GET /api/v1/ideas)
+	ListIdeas(w http.ResponseWriter, r *http.Request, params ListIdeasParams)
 	// GetMe Текущий пользователь
 	// (GET /api/v1/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -1024,6 +1161,9 @@ type ServerInterface interface {
 	// DeleteMySession Отключить своё устройство
 	// (DELETE /api/v1/me/sessions/{session_id})
 	DeleteMySession(w http.ResponseWriter, r *http.Request, sessionId Id)
+	// ListModels Доступные пресеты моделей
+	// (GET /api/v1/models)
+	ListModels(w http.ResponseWriter, r *http.Request)
 	// ListRecordings Архив записей
 	// (GET /api/v1/recordings)
 	ListRecordings(w http.ResponseWriter, r *http.Request, params ListRecordingsParams)
@@ -1039,9 +1179,15 @@ type ServerInterface interface {
 	// CancelRecording Отменить обработку
 	// (POST /api/v1/recordings/{recording_id}/cancel)
 	CancelRecording(w http.ResponseWriter, r *http.Request, recordingId RecordingId)
+	// ExportRecording Текстовый экспорт
+	// (GET /api/v1/recordings/{recording_id}/export)
+	ExportRecording(w http.ResponseWriter, r *http.Request, recordingId RecordingId, params ExportRecordingParams)
 	// GetOriginalAudio Исходный файл
 	// (GET /api/v1/recordings/{recording_id}/original)
 	GetOriginalAudio(w http.ResponseWriter, r *http.Request, recordingId RecordingId)
+	// ReanalyzeRecording Переразобрать другой моделью
+	// (POST /api/v1/recordings/{recording_id}/reanalyze)
+	ReanalyzeRecording(w http.ResponseWriter, r *http.Request, recordingId RecordingId)
 	// RestoreRecording Восстановить из корзины
 	// (POST /api/v1/recordings/{recording_id}/restore)
 	RestoreRecording(w http.ResponseWriter, r *http.Request, recordingId RecordingId)
@@ -1051,6 +1197,12 @@ type ServerInterface interface {
 	// TrashRecording В корзину
 	// (POST /api/v1/recordings/{recording_id}/trash)
 	TrashRecording(w http.ResponseWriter, r *http.Request, recordingId RecordingId)
+	// ListTasks Задачи из всех записей
+	// (GET /api/v1/tasks)
+	ListTasks(w http.ResponseWriter, r *http.Request, params ListTasksParams)
+	// PatchTask Принять, отклонить, выполнить, отредактировать
+	// (PATCH /api/v1/tasks/{task_id})
+	PatchTask(w http.ResponseWriter, r *http.Request, taskId Id)
 	// CreateUpload Начать загрузку аудио
 	// (POST /api/v1/uploads)
 	CreateUpload(w http.ResponseWriter, r *http.Request, params CreateUploadParams)
@@ -1158,6 +1310,12 @@ func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListIdeas Идеи из всех записей
+// (GET /api/v1/ideas)
+func (_ Unimplemented) ListIdeas(w http.ResponseWriter, r *http.Request, params ListIdeasParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetMe Текущий пользователь
 // (GET /api/v1/me)
 func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
@@ -1179,6 +1337,12 @@ func (_ Unimplemented) ListMySessions(w http.ResponseWriter, r *http.Request) {
 // DeleteMySession Отключить своё устройство
 // (DELETE /api/v1/me/sessions/{session_id})
 func (_ Unimplemented) DeleteMySession(w http.ResponseWriter, r *http.Request, sessionId Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListModels Доступные пресеты моделей
+// (GET /api/v1/models)
+func (_ Unimplemented) ListModels(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1212,9 +1376,21 @@ func (_ Unimplemented) CancelRecording(w http.ResponseWriter, r *http.Request, r
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ExportRecording Текстовый экспорт
+// (GET /api/v1/recordings/{recording_id}/export)
+func (_ Unimplemented) ExportRecording(w http.ResponseWriter, r *http.Request, recordingId RecordingId, params ExportRecordingParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetOriginalAudio Исходный файл
 // (GET /api/v1/recordings/{recording_id}/original)
 func (_ Unimplemented) GetOriginalAudio(w http.ResponseWriter, r *http.Request, recordingId RecordingId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReanalyzeRecording Переразобрать другой моделью
+// (POST /api/v1/recordings/{recording_id}/reanalyze)
+func (_ Unimplemented) ReanalyzeRecording(w http.ResponseWriter, r *http.Request, recordingId RecordingId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1233,6 +1409,18 @@ func (_ Unimplemented) RetryRecording(w http.ResponseWriter, r *http.Request, re
 // TrashRecording В корзину
 // (POST /api/v1/recordings/{recording_id}/trash)
 func (_ Unimplemented) TrashRecording(w http.ResponseWriter, r *http.Request, recordingId RecordingId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTasks Задачи из всех записей
+// (GET /api/v1/tasks)
+func (_ Unimplemented) ListTasks(w http.ResponseWriter, r *http.Request, params ListTasksParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PatchTask Принять, отклонить, выполнить, отредактировать
+// (PATCH /api/v1/tasks/{task_id})
+func (_ Unimplemented) PatchTask(w http.ResponseWriter, r *http.Request, taskId Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1622,6 +1810,52 @@ func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// ListIdeas operation middleware
+func (siw *ServerInterfaceWrapper) ListIdeas(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListIdeasParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListIdeas(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetMe operation middleware
 func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
 
@@ -1681,6 +1915,20 @@ func (siw *ServerInterfaceWrapper) DeleteMySession(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteMySession(w, r, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListModels operation middleware
+func (siw *ServerInterfaceWrapper) ListModels(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListModels(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1918,6 +2166,61 @@ func (siw *ServerInterfaceWrapper) CancelRecording(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ExportRecording operation middleware
+func (siw *ServerInterfaceWrapper) ExportRecording(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "recording_id" -------------
+	var recordingId RecordingId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "recording_id", chi.URLParam(r, "recording_id"), &recordingId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "recording_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ExportRecordingParams
+
+	// ------------- Optional query parameter "section" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "section", r.URL.Query(), &params.Section, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "section"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "section", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "format" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "format", r.URL.Query(), &params.Format, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "format"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "format", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExportRecording(w, r, recordingId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetOriginalAudio operation middleware
 func (siw *ServerInterfaceWrapper) GetOriginalAudio(w http.ResponseWriter, r *http.Request) {
 
@@ -1935,6 +2238,32 @@ func (siw *ServerInterfaceWrapper) GetOriginalAudio(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOriginalAudio(w, r, recordingId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReanalyzeRecording operation middleware
+func (siw *ServerInterfaceWrapper) ReanalyzeRecording(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "recording_id" -------------
+	var recordingId RecordingId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "recording_id", chi.URLParam(r, "recording_id"), &recordingId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "recording_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReanalyzeRecording(w, r, recordingId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2013,6 +2342,130 @@ func (siw *ServerInterfaceWrapper) TrashRecording(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.TrashRecording(w, r, recordingId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTasks operation middleware
+func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTasksParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "recording_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "recording_id", r.URL.Query(), &params.RecordingId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "recording_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "recording_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "due_from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "due_from", r.URL.Query(), &params.DueFrom, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "due_from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "due_from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "due_to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "due_to", r.URL.Query(), &params.DueTo, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "due_to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "due_to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTasks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchTask operation middleware
+func (siw *ServerInterfaceWrapper) PatchTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "task_id" -------------
+	var taskId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "task_id", chi.URLParam(r, "task_id"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchTask(w, r, taskId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2323,7 +2776,25 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/recordings/{recording_id}/retry", wrapper.RetryRecording)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/recordings/{recording_id}/reanalyze", wrapper.ReanalyzeRecording)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/recordings/{recording_id}/original", wrapper.GetOriginalAudio)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/recordings/{recording_id}/export", wrapper.ExportRecording)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/tasks", wrapper.ListTasks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/v1/tasks/{task_id}", wrapper.PatchTask)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/ideas", wrapper.ListIdeas)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/models", wrapper.ListModels)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/admin/users", wrapper.AdminListUsers)
@@ -3334,6 +3805,45 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	return err
 }
 
+type ListIdeasRequestObject struct {
+	Params ListIdeasParams
+}
+
+type ListIdeasResponseObject interface {
+	VisitListIdeasResponse(w http.ResponseWriter) error
+}
+
+type ListIdeas200JSONResponse struct {
+	Items      []Idea  `json:"items"`
+	NextCursor *string `json:"next_cursor"`
+}
+
+func (response ListIdeas200JSONResponse) VisitListIdeasResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIdeas401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListIdeas401JSONResponse) VisitListIdeasResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMeRequestObject struct {
 }
 
@@ -3496,6 +4006,44 @@ func (response DeleteMySession404JSONResponse) VisitDeleteMySessionResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListModelsRequestObject struct {
+}
+
+type ListModelsResponseObject interface {
+	VisitListModelsResponse(w http.ResponseWriter) error
+}
+
+type ListModels200JSONResponse struct {
+	Default string        `json:"default"`
+	Items   []ModelPreset `json:"items"`
+}
+
+func (response ListModels200JSONResponse) VisitListModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListModels401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListModels401JSONResponse) VisitListModelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3779,6 +4327,68 @@ func (response CancelRecording409JSONResponse) VisitCancelRecordingResponse(w ht
 	return err
 }
 
+type ExportRecordingRequestObject struct {
+	RecordingId RecordingId `json:"recording_id"`
+	Params      ExportRecordingParams
+}
+
+type ExportRecordingResponseObject interface {
+	VisitExportRecordingResponse(w http.ResponseWriter) error
+}
+
+type ExportRecording200TextResponse string
+
+func (response ExportRecording200TextResponse) VisitExportRecordingResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(200)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type ExportRecording401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ExportRecording401JSONResponse) VisitExportRecordingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportRecording404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ExportRecording404JSONResponse) VisitExportRecordingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportRecording409JSONResponse Error
+
+func (response ExportRecording409JSONResponse) VisitExportRecordingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOriginalAudioRequestObject struct {
 	RecordingId RecordingId `json:"recording_id"`
 }
@@ -3833,6 +4443,71 @@ func (response GetOriginalAudio404JSONResponse) VisitGetOriginalAudioResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReanalyzeRecordingRequestObject struct {
+	RecordingId RecordingId `json:"recording_id"`
+	Body        *ReanalyzeRecordingJSONRequestBody
+}
+
+type ReanalyzeRecordingResponseObject interface {
+	VisitReanalyzeRecordingResponse(w http.ResponseWriter) error
+}
+
+type ReanalyzeRecording202JSONResponse RecordingDetail
+
+func (response ReanalyzeRecording202JSONResponse) VisitReanalyzeRecordingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReanalyzeRecording401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ReanalyzeRecording401JSONResponse) VisitReanalyzeRecordingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReanalyzeRecording404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ReanalyzeRecording404JSONResponse) VisitReanalyzeRecordingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReanalyzeRecording409JSONResponse Error
+
+func (response ReanalyzeRecording409JSONResponse) VisitReanalyzeRecordingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4025,6 +4700,110 @@ func (response TrashRecording409JSONResponse) VisitTrashRecordingResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTasksRequestObject struct {
+	Params ListTasksParams
+}
+
+type ListTasksResponseObject interface {
+	VisitListTasksResponse(w http.ResponseWriter) error
+}
+
+type ListTasks200JSONResponse struct {
+	Items      []Task  `json:"items"`
+	NextCursor *string `json:"next_cursor"`
+}
+
+func (response ListTasks200JSONResponse) VisitListTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTasks401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListTasks401JSONResponse) VisitListTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTaskRequestObject struct {
+	TaskId Id `json:"task_id"`
+	Body   *PatchTaskJSONRequestBody
+}
+
+type PatchTaskResponseObject interface {
+	VisitPatchTaskResponse(w http.ResponseWriter) error
+}
+
+type PatchTask200JSONResponse Task
+
+func (response PatchTask200JSONResponse) VisitPatchTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTask400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response PatchTask400JSONResponse) VisitPatchTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTask401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PatchTask401JSONResponse) VisitPatchTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTask404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response PatchTask404JSONResponse) VisitPatchTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4355,6 +5134,9 @@ type StrictServerInterface interface {
 	// GetHealth Проверка доступности сервера
 	// (GET /api/v1/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// ListIdeas Идеи из всех записей
+	// (GET /api/v1/ideas)
+	ListIdeas(ctx context.Context, request ListIdeasRequestObject) (ListIdeasResponseObject, error)
 	// GetMe Текущий пользователь
 	// (GET /api/v1/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
@@ -4367,6 +5149,9 @@ type StrictServerInterface interface {
 	// DeleteMySession Отключить своё устройство
 	// (DELETE /api/v1/me/sessions/{session_id})
 	DeleteMySession(ctx context.Context, request DeleteMySessionRequestObject) (DeleteMySessionResponseObject, error)
+	// ListModels Доступные пресеты моделей
+	// (GET /api/v1/models)
+	ListModels(ctx context.Context, request ListModelsRequestObject) (ListModelsResponseObject, error)
 	// ListRecordings Архив записей
 	// (GET /api/v1/recordings)
 	ListRecordings(ctx context.Context, request ListRecordingsRequestObject) (ListRecordingsResponseObject, error)
@@ -4382,9 +5167,15 @@ type StrictServerInterface interface {
 	// CancelRecording Отменить обработку
 	// (POST /api/v1/recordings/{recording_id}/cancel)
 	CancelRecording(ctx context.Context, request CancelRecordingRequestObject) (CancelRecordingResponseObject, error)
+	// ExportRecording Текстовый экспорт
+	// (GET /api/v1/recordings/{recording_id}/export)
+	ExportRecording(ctx context.Context, request ExportRecordingRequestObject) (ExportRecordingResponseObject, error)
 	// GetOriginalAudio Исходный файл
 	// (GET /api/v1/recordings/{recording_id}/original)
 	GetOriginalAudio(ctx context.Context, request GetOriginalAudioRequestObject) (GetOriginalAudioResponseObject, error)
+	// ReanalyzeRecording Переразобрать другой моделью
+	// (POST /api/v1/recordings/{recording_id}/reanalyze)
+	ReanalyzeRecording(ctx context.Context, request ReanalyzeRecordingRequestObject) (ReanalyzeRecordingResponseObject, error)
 	// RestoreRecording Восстановить из корзины
 	// (POST /api/v1/recordings/{recording_id}/restore)
 	RestoreRecording(ctx context.Context, request RestoreRecordingRequestObject) (RestoreRecordingResponseObject, error)
@@ -4394,6 +5185,12 @@ type StrictServerInterface interface {
 	// TrashRecording В корзину
 	// (POST /api/v1/recordings/{recording_id}/trash)
 	TrashRecording(ctx context.Context, request TrashRecordingRequestObject) (TrashRecordingResponseObject, error)
+	// ListTasks Задачи из всех записей
+	// (GET /api/v1/tasks)
+	ListTasks(ctx context.Context, request ListTasksRequestObject) (ListTasksResponseObject, error)
+	// PatchTask Принять, отклонить, выполнить, отредактировать
+	// (PATCH /api/v1/tasks/{task_id})
+	PatchTask(ctx context.Context, request PatchTaskRequestObject) (PatchTaskResponseObject, error)
 	// CreateUpload Начать загрузку аудио
 	// (POST /api/v1/uploads)
 	CreateUpload(ctx context.Context, request CreateUploadRequestObject) (CreateUploadResponseObject, error)
@@ -4867,6 +5664,32 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListIdeas operation middleware
+func (sh *strictHandler) ListIdeas(w http.ResponseWriter, r *http.Request, params ListIdeasParams) {
+	var request ListIdeasRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListIdeas(ctx, request.(ListIdeasRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListIdeas")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListIdeasResponseObject); ok {
+		if err := validResponse.VisitListIdeasResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMe operation middleware
 func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	var request GetMeRequestObject
@@ -4965,6 +5788,30 @@ func (sh *strictHandler) DeleteMySession(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteMySessionResponseObject); ok {
 		if err := validResponse.VisitDeleteMySessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListModels operation middleware
+func (sh *strictHandler) ListModels(w http.ResponseWriter, r *http.Request) {
+	var request ListModelsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListModels(ctx, request.(ListModelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListModels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListModelsResponseObject); ok {
+		if err := validResponse.VisitListModelsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5109,6 +5956,33 @@ func (sh *strictHandler) CancelRecording(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// ExportRecording operation middleware
+func (sh *strictHandler) ExportRecording(w http.ResponseWriter, r *http.Request, recordingId RecordingId, params ExportRecordingParams) {
+	var request ExportRecordingRequestObject
+
+	request.RecordingId = recordingId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ExportRecording(ctx, request.(ExportRecordingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExportRecording")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExportRecordingResponseObject); ok {
+		if err := validResponse.VisitExportRecordingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetOriginalAudio operation middleware
 func (sh *strictHandler) GetOriginalAudio(w http.ResponseWriter, r *http.Request, recordingId RecordingId) {
 	var request GetOriginalAudioRequestObject
@@ -5128,6 +6002,39 @@ func (sh *strictHandler) GetOriginalAudio(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetOriginalAudioResponseObject); ok {
 		if err := validResponse.VisitGetOriginalAudioResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReanalyzeRecording operation middleware
+func (sh *strictHandler) ReanalyzeRecording(w http.ResponseWriter, r *http.Request, recordingId RecordingId) {
+	var request ReanalyzeRecordingRequestObject
+
+	request.RecordingId = recordingId
+
+	var body ReanalyzeRecordingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReanalyzeRecording(ctx, request.(ReanalyzeRecordingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReanalyzeRecording")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReanalyzeRecordingResponseObject); ok {
+		if err := validResponse.VisitReanalyzeRecordingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5206,6 +6113,65 @@ func (sh *strictHandler) TrashRecording(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(TrashRecordingResponseObject); ok {
 		if err := validResponse.VisitTrashRecordingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTasks operation middleware
+func (sh *strictHandler) ListTasks(w http.ResponseWriter, r *http.Request, params ListTasksParams) {
+	var request ListTasksRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTasks(ctx, request.(ListTasksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTasks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTasksResponseObject); ok {
+		if err := validResponse.VisitListTasksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchTask operation middleware
+func (sh *strictHandler) PatchTask(w http.ResponseWriter, r *http.Request, taskId Id) {
+	var request PatchTaskRequestObject
+
+	request.TaskId = taskId
+
+	var body PatchTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchTask(ctx, request.(PatchTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchTaskResponseObject); ok {
+		if err := validResponse.VisitPatchTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

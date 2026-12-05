@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,16 +24,19 @@ func DeadLetterQueue(queue string) string { return queue + ".dlq" }
 // RetryQueue — очередь, где сообщение из queue ждёт events.RetryDelay перед повтором.
 func RetryQueue(queue string) string { return queue + ".retry" }
 
-// DeclareTopology объявляет обменники и очереди. Идемпотентно: каждый сервис вызывает при подключении.
-// Очереди quorum (переживают перезапуск брокера); отвергнутое сообщение уходит в <queue>.dlq,
-// отложенное — в <queue>.retry, откуда по истечении events.RetryDelay возвращается в <queue>.
-func DeclareTopology(ch *amqp.Channel) error {
+// DeclareTopology объявляет обменники, очереди events.Queues и extra (очереди разбора по пресетам).
+// Идемпотентно: каждый сервис вызывает при подключении. Очереди quorum (переживают перезапуск брокера);
+// отвергнутое сообщение уходит в <queue>.dlq, отложенное — в <queue>.retry, откуда по истечении
+// events.RetryDelay возвращается в <queue>.
+func DeclareTopology(ch *amqp.Channel, extra ...string) error {
 	for _, ex := range []string{events.Exchange, events.DeadLetterExchange, events.RetryExchange} {
 		if err := ch.ExchangeDeclare(ex, amqp.ExchangeDirect, true, false, false, false, nil); err != nil {
 			return fmt.Errorf("declare exchange %s: %w", ex, err)
 		}
 	}
-	for _, q := range events.Queues {
+	queues := append(slices.Clone(events.Queues), extra...)
+	slices.Sort(queues)
+	for _, q := range slices.Compact(queues) {
 		dlq := DeadLetterQueue(q)
 		if _, err := ch.QueueDeclare(dlq, true, false, false, false, amqp.Table{amqp.QueueTypeArg: amqp.QueueTypeQuorum}); err != nil {
 			return fmt.Errorf("declare %s: %w", dlq, err)
@@ -80,17 +84,21 @@ func dial(url, app string) (*amqp.Connection, error) {
 // Publisher публикует постоянные сообщения и ждёт подтверждения брокера.
 // Соединение поднимается лениво и пересоздаётся после обрыва. Безопасен для конкурентного вызова.
 type Publisher struct {
-	url string
-	app string
+	url    string
+	app    string
+	queues []string
 
 	mu   sync.Mutex
 	conn *amqp.Connection
 	ch   *amqp.Channel
 }
 
-// NewPublisher создаёт издателя; app — имя сервиса (AppId сообщений и имя соединения в RabbitMQ).
-// Подключение — при первой публикации или Ping.
-func NewPublisher(url, app string) *Publisher { return &Publisher{url: url, app: app} }
+// NewPublisher создаёт издателя; app — имя сервиса (AppId сообщений и имя соединения в RabbitMQ),
+// queues — очереди сверх events.Queues, в которые он публикует: их нужно объявить до первой публикации,
+// иначе сообщение без очереди пропадёт. Подключение — при первой публикации или Ping.
+func NewPublisher(url, app string, queues ...string) *Publisher {
+	return &Publisher{url: url, app: app, queues: queues}
+}
 
 func (p *Publisher) connect() error {
 	if p.ch != nil && !p.ch.IsClosed() {
@@ -103,7 +111,7 @@ func (p *Publisher) connect() error {
 	}
 	ch, err := conn.Channel()
 	if err == nil {
-		err = DeclareTopology(ch)
+		err = DeclareTopology(ch, p.queues...)
 	}
 	if err == nil {
 		err = ch.Confirm(false)
@@ -168,6 +176,31 @@ func (p *Publisher) publish(ctx context.Context, exchange, key, messageID string
 		return errors.New("publish: broker nacked the message")
 	}
 	return nil
+}
+
+// Consumers — число потребителей очереди (0, если очереди нет). Отдельный канал: пассивное объявление
+// несуществующей очереди закрывает канал, и канал публикации не должен от этого страдать.
+func (p *Publisher) Consumers(_ context.Context, queue string) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.connect(); err != nil {
+		return 0, err
+	}
+	ch, err := p.conn.Channel()
+	if err != nil {
+		p.closeLocked()
+		return 0, fmt.Errorf("open channel: %w", err)
+	}
+	defer func() { _ = ch.Close() }()
+	q, err := ch.QueueDeclarePassive(queue, true, false, false, false, amqp.Table{amqp.QueueTypeArg: amqp.QueueTypeQuorum})
+	var aerr *amqp.Error
+	if errors.As(err, &aerr) && aerr.Code == amqp.NotFound {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("inspect queue: %w", err)
+	}
+	return q.Consumers, nil
 }
 
 // Close закрывает соединение.

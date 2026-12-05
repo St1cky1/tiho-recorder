@@ -103,10 +103,15 @@ func (r *Recording) Cancel() error {
 	return nil
 }
 
-// Retry ставит запись в очередь заново после ошибки или отмены.
-func (r *Recording) Retry() error {
+// Retry ставит запись в очередь заново после ошибки или отмены. С готовой расшифровкой (hasTranscript)
+// повторяется только разбор.
+func (r *Recording) Retry(hasTranscript bool) error {
 	if r.InTrash() || (r.Status != StatusError && r.Status != StatusCanceled) {
 		return ErrInvalidState
+	}
+	if hasTranscript {
+		r.startAnalysis()
+		return nil
 	}
 	r.Status = StatusQueued
 	r.Version++

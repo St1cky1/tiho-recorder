@@ -44,6 +44,8 @@ var domainErrors = []struct {
 	{domain.ErrCannotModifySelf, http.StatusConflict, "cannot_modify_self", "Свои роль и статус менять нельзя."},
 	{domain.ErrInvalidState, http.StatusConflict, "invalid_state", "Действие недоступно в текущем состоянии записи."},
 	{domain.ErrNotInTrash, http.StatusConflict, "not_in_trash", "Удалить навсегда можно только запись из корзины."},
+	{domain.ErrModelUnavailable, http.StatusConflict, "model_unavailable", "Эта модель сейчас недоступна. Выбери другую или попробуй позже."},
+	{domain.ErrNotReady, http.StatusConflict, "not_ready", "Запись ещё не разобрана."},
 	{domain.ErrUploadClosed, http.StatusConflict, "upload_closed", "Загрузка отменена, истекла или уже завершена."},
 	{domain.ErrUploadIncomplete, http.StatusConflict, "upload_incomplete", "Загружены не все части файла."},
 	{domain.ErrFileTooLarge, http.StatusRequestEntityTooLarge, "file_too_large", "Файл больше допустимого размера."},

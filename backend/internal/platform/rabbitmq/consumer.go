@@ -50,7 +50,7 @@ type Consumer struct {
 func NewConsumer(cfg ConsumerConfig) *Consumer {
 	cfg.Prefetch = max(cfg.Prefetch, 1)
 	cfg.MaxAttempts = max(cfg.MaxAttempts, 1)
-	return &Consumer{cfg: cfg, retry: NewPublisher(cfg.URL, cfg.App+"-retry")}
+	return &Consumer{cfg: cfg, retry: NewPublisher(cfg.URL, cfg.App+"-retry", cfg.Queue)}
 }
 
 // Ready — потребитель подключён и получает сообщения.
@@ -98,7 +98,7 @@ func (c *Consumer) session(ctx context.Context, h Handler) error {
 	if err != nil {
 		return err
 	}
-	if err := DeclareTopology(ch); err != nil {
+	if err := DeclareTopology(ch, c.cfg.Queue); err != nil {
 		return err
 	}
 	if err := ch.Qos(c.cfg.Prefetch, 0, false); err != nil {

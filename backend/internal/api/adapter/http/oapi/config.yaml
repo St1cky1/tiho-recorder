@@ -40,6 +40,12 @@ output-options:
     - cancelRecording
     - retryRecording
     - getOriginalAudio
+    - reanalyzeRecording
+    - exportRecording
+    - listTasks
+    - patchTask
+    - listIdeas
+    - listModels
 output: oapi.gen.go
 compatibility:
   # Имена значений enum с префиксом типа: без этого Closed/Approval столкнутся с другими enum по мере роста.

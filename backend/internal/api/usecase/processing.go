@@ -14,8 +14,17 @@ import (
 	"github.com/St1cky1/tiho-recorder/backend/internal/events"
 )
 
-// maxTranscriptBytes — предел расшифровки в S3. 45 минут речи — порядка 100 КБ JSON.
-const maxTranscriptBytes = 8 << 20
+// Пределы артефактов в S3. 45 минут речи — порядка 100 КБ JSON расшифровки; разбор много меньше.
+const (
+	maxTranscriptBytes = 8 << 20
+	maxAnalysisBytes   = 2 << 20
+)
+
+// Пределы разбора, который api принимает: защита от модели, которая разговорилась.
+const (
+	maxAnalysisItems = 50
+	maxAnalysisText  = 20000
+)
 
 // Processing применяет события конвейера к записям. api — единственный владелец базы: pipeline только
 // сообщает, что сделал, а решает, принять ли результат, домен записи (по версии и статусу).
@@ -58,9 +67,10 @@ func (p *Processing) STTProgress(ctx context.Context, ev events.STTProgressEvent
 
 // outcome — что сделать с файлами в S3 после транзакции.
 type outcome struct {
-	orphan bool // записи уже нет: удалить всё, что pipeline успел положить после её удаления
-	stale  bool // результат не принят: удалить файлы этой версии, если запись на них не ссылается
-	rec    *domain.Recording
+	orphan   bool   // записи уже нет: удалить всё, что pipeline успел положить после её удаления
+	stale    bool   // результат не принят: удалить файлы этой версии, если запись на них не ссылается
+	staleKey string // результат разбора не принят: удалить только его файл (рядом может лежать принятая расшифровка)
+	rec      *domain.Recording
 }
 
 // STTCompleted принимает расшифровку. Повтор того же события (messageID) ничего не меняет.
@@ -112,11 +122,17 @@ func (p *Processing) STTCompleted(ctx context.Context, messageID string, ev even
 			return nil
 		}
 		if text := domain.TranscriptText(art.segments()); text != "" {
-			return s.SaveTranscript(ctx, domain.Transcript{
+			if err := s.SaveTranscript(ctx, domain.Transcript{
 				RecordingID: rec.ID, Text: text, Language: art.Language, Model: art.Model, Segments: art.segments(),
-			})
+				S3Key: ev.TranscriptKey,
+			}); err != nil {
+				return err
+			}
 		}
-		return nil
+		if saved.Status != domain.StatusAnalyzing {
+			return nil
+		}
+		return enqueueAnalysis(ctx, s, saved, p.now().UTC())
 	})
 	if err != nil {
 		return err
@@ -151,6 +167,101 @@ func (p *Processing) STTFailed(ctx context.Context, messageID string, ev events.
 	return p.cleanup(ctx, out, ev.UserID, ev.RecordingID, ev.Version)
 }
 
+// AnalysisCompleted принимает разбор: запись готова, задачи и идеи заменяются. Повтор события ничего не меняет.
+func (p *Processing) AnalysisCompleted(ctx context.Context, messageID string, ev events.AnalysisResult) error {
+	if ev.RecordingID == uuid.Nil || ev.UserID == uuid.Nil || ev.Version < 1 ||
+		!strings.HasPrefix(ev.AnalysisKey, events.DerivedPrefix(ev.UserID, ev.RecordingID, ev.Version)) {
+		return ErrBadEvent
+	}
+	art, artErr := p.readAnalysis(ctx, ev.AnalysisKey)
+	if artErr != nil && !errors.Is(artErr, ErrBadEvent) && !errors.Is(artErr, domain.ErrNotFound) {
+		return artErr // S3 недоступен: повторить позже
+	}
+	now := p.now().UTC().Truncate(time.Microsecond)
+	var out outcome
+	err := p.store.InTx(ctx, func(s RecordingStore) error {
+		fresh, rec, err := p.begin(ctx, s, messageID, events.AnalysisCompleted, ev.UserID, ev.RecordingID, &out)
+		if err != nil || !fresh || rec == nil {
+			return err
+		}
+		a := domain.Analysis{
+			RecordingID: rec.ID, Title: clip(art.Title, 180), Category: art.Category, Summary: clip(art.Summary, maxAnalysisText),
+			KeyPoints: clipAll(art.KeyPoints), Ideas: clipAll(art.Ideas), Uncertainties: clipAll(art.Uncertainties),
+			Model: clip(art.Model, 200), ModelPreset: rec.ModelPreset, CreatedAt: now,
+		}
+		if artErr != nil {
+			err = rec.FailAnalysis(ev.Version, domain.ErrorInternal) // файла нет или он битый: повтор — через /retry
+		} else {
+			err = rec.CompleteAnalysis(ev.Version, a)
+		}
+		if errors.Is(err, domain.ErrStale) {
+			out.staleKey = ev.AnalysisKey
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		saved, err := s.SaveRecording(ctx, *rec)
+		if err != nil || artErr != nil {
+			return err
+		}
+		if err := s.SaveAnalysis(ctx, rec.UserID, a); err != nil {
+			return err
+		}
+		return p.replaceTasks(ctx, s, saved, art.Tasks, now)
+	})
+	if err != nil {
+		return err
+	}
+	return p.cleanup(ctx, out, ev.UserID, ev.RecordingID, ev.Version)
+}
+
+// replaceTasks заменяет нетронутые предложенные задачи записи задачами нового разбора.
+func (p *Processing) replaceTasks(ctx context.Context, s RecordingStore, rec domain.Recording, items []events.AnalysisTask, now time.Time) error {
+	if len(items) > maxAnalysisItems {
+		items = items[:maxAnalysisItems]
+	}
+	proposed, err := proposedTasks(rec, items, now)
+	if err != nil {
+		return err
+	}
+	existing, err := s.RecordingTasks(ctx, rec.ID, true)
+	if err != nil {
+		return err
+	}
+	drop, add := domain.MergeTasks(existing, proposed)
+	if len(drop) > 0 {
+		if err := s.DeleteTasks(ctx, drop); err != nil {
+			return err
+		}
+	}
+	if len(add) == 0 {
+		return nil
+	}
+	return s.InsertTasks(ctx, add)
+}
+
+// AnalysisFailed — разобрать не удалось окончательно. Расшифровка остаётся.
+func (p *Processing) AnalysisFailed(ctx context.Context, messageID string, ev events.AnalysisFailure) error {
+	if ev.RecordingID == uuid.Nil || ev.UserID == uuid.Nil || ev.Version < 1 || ev.Code == "" {
+		return ErrBadEvent
+	}
+	var out outcome
+	return p.store.InTx(ctx, func(s RecordingStore) error {
+		fresh, rec, err := p.begin(ctx, s, messageID, events.AnalysisFailed, ev.UserID, ev.RecordingID, &out)
+		if err != nil || !fresh || rec == nil {
+			return err
+		}
+		if err := rec.FailAnalysis(ev.Version, ev.Code); errors.Is(err, domain.ErrStale) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		_, err = s.SaveRecording(ctx, *rec)
+		return err
+	})
+}
+
 // begin отмечает событие в inbox и блокирует запись. fresh=false — событие уже обработано;
 // rec=nil — записи нет (удалена навсегда).
 func (p *Processing) begin(ctx context.Context, s RecordingStore, messageID, topic string, userID, recID uuid.UUID, out *outcome) (bool, *domain.Recording, error) {
@@ -176,6 +287,8 @@ func (p *Processing) cleanup(ctx context.Context, out outcome, userID, recID uui
 	switch {
 	case out.orphan:
 		_ = p.objects.DeletePrefix(ctx, events.RecordingPrefix(userID, recID))
+	case out.staleKey != "":
+		_ = p.objects.DeleteObject(ctx, out.staleKey)
 	case out.stale:
 		prefix := events.DerivedPrefix(userID, recID, version)
 		if out.rec != nil && out.rec.PlaybackKey != nil && strings.HasPrefix(*out.rec.PlaybackKey, prefix) {
@@ -211,14 +324,48 @@ func (p *Processing) readArtifact(ctx context.Context, key string) (artifact, er
 	return a, nil
 }
 
-// FailStalled переводит в ошибку распознавания без признаков жизни дольше timeout.
-func (p *Processing) FailStalled(ctx context.Context, timeout time.Duration) (int, error) {
+func (p *Processing) readAnalysis(ctx context.Context, key string) (events.AnalysisArtifact, error) {
+	data, err := p.objects.Read(ctx, key, maxAnalysisBytes)
+	if err != nil {
+		return events.AnalysisArtifact{}, err
+	}
+	var a events.AnalysisArtifact
+	if err := json.Unmarshal(data, &a); err != nil {
+		return events.AnalysisArtifact{}, fmt.Errorf("%w: analysis is not valid JSON", ErrBadEvent)
+	}
+	return a, nil
+}
+
+// clipAll — непустые строки списка, не больше maxAnalysisItems, каждая не длиннее 4000 символов.
+func clipAll(items []string) []string {
+	out := make([]string, 0, min(len(items), maxAnalysisItems))
+	for _, it := range items {
+		if c := clip(it, 4000); c != "" && len(out) < maxAnalysisItems {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// FailStalled переводит в ошибку распознавания без признаков жизни дольше sttTimeout и разборы — дольше
+// analysisTimeout (разбор длинной встречи на CPU идёт дольше распознавания).
+func (p *Processing) FailStalled(ctx context.Context, sttTimeout, analysisTimeout time.Duration) (int, error) {
+	stt, err := p.failStalled(ctx, domain.StatusTranscribing, sttTimeout)
+	if err != nil {
+		return stt, err
+	}
+	analysis, err := p.failStalled(ctx, domain.StatusAnalyzing, analysisTimeout)
+	return stt + analysis, err
+}
+
+func (p *Processing) failStalled(ctx context.Context, status domain.RecordingStatus, timeout time.Duration) (int, error) {
 	n := 0
 	err := p.store.InTx(ctx, func(s RecordingStore) error {
-		recs, err := s.LockStalledTranscriptions(ctx, p.now().UTC().Add(-timeout), 100)
+		recs, err := s.LockStalledRecordings(ctx, status, p.now().UTC().Add(-timeout), 100)
 		if err != nil {
 			return err
 		}
+
 		for _, rec := range recs {
 			if err := rec.Stall(); err != nil {
 				continue

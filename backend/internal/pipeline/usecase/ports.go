@@ -4,6 +4,7 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/St1cky1/tiho-recorder/backend/internal/events"
@@ -19,6 +20,8 @@ type Objects interface {
 	// Upload кладёт файл path в S3 и возвращает его размер.
 	Upload(ctx context.Context, key, path, contentType string) (int64, error)
 	Put(ctx context.Context, key string, data []byte, contentType string) error
+	// Read читает объект целиком, не больше maxBytes; ErrObjectNotFound, если объекта нет.
+	Read(ctx context.Context, key string, maxBytes int64) ([]byte, error)
 }
 
 // PreparedAudio — исходник, подготовленный ffmpeg.
@@ -57,4 +60,21 @@ type Recognizer interface {
 // Publisher — брокер сообщений. Publish возвращается после подтверждения брокером.
 type Publisher interface {
 	Publish(ctx context.Context, topic, messageID string, body []byte) error
+}
+
+// Model — модель пресета на сервере с OpenAI-совместимым /chat/completions (llama.cpp, vLLM).
+type Model struct {
+	URL  string `json:"url"`   // база API, например http://localhost:8090/v1
+	Name string `json:"model"` // имя модели в запросе; llama.cpp с одной моделью принимает любое
+}
+
+// ErrModelUnavailable — сервер модели недоступен, перегружен или не ответил вовремя: повторить позже.
+var ErrModelUnavailable = errors.New("model server is unavailable")
+
+// Chat — сервер языковых моделей с ответом строго по JSON Schema. Без инструментов: расшифровка — недоверенные
+// данные, и модели нечего «сделать» по её просьбе.
+type Chat interface {
+	// Complete возвращает текст ответа. ErrModelUnavailable — сеть, 5xx, таймаут;
+	// domain.ErrBadOutput — ответ пустой, обрезан по длине или модель отказалась.
+	Complete(ctx context.Context, m Model, system, user string, schema json.RawMessage) (string, error)
 }

@@ -150,6 +150,10 @@ services:
       # Нативный `make stt-run` на Mac; контейнер `stt` (профиль stt) — stt:50051.
       TIHO_STT_ADDR: ${TIHO_STT_ADDR:-host.docker.internal:50051}
       TIHO_MAX_DURATION_SECONDS: ${TIHO_MAX_DURATION_SECONDS:-2700}
+      # Модели разбора по пресетам (имена — как TIHO_MODEL_PRESETS у api). Локально оба пресета — нативный
+      # `make llm-run` (llama.cpp с Metal); на сервере — свои llama-server в сети Compose.
+      TIHO_LLM_PRESETS: >-
+        ${TIHO_LLM_PRESETS:-{"fast":[{"url":"http://host.docker.internal:8090/v1","model":"local"}],"smart":[{"url":"http://host.docker.internal:8090/v1","model":"local"}]}}
     extra_hosts:
       - "host.docker.internal:host-gateway" # на Linux; Docker Desktop знает это имя сам
     depends_on:

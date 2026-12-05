@@ -63,6 +63,21 @@ func (e *procEnv) exists(t *testing.T, key string) bool {
 	return err == nil
 }
 
+// lastAnalysisRequest — последний запрос разбора в outbox для очереди пресета.
+func (e *procEnv) lastAnalysisRequest(t *testing.T, preset string) events.AnalysisRequest {
+	t.Helper()
+	var body []byte
+	err := e.pool.QueryRow(e.ctx, "SELECT payload FROM outbox WHERE topic = $1 ORDER BY id DESC LIMIT 1", events.AnalysisQueue(preset)).Scan(&body)
+	if err != nil {
+		t.Fatalf("no analysis request for %s: %v", preset, err)
+	}
+	var req events.AnalysisRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
 func progress(rec domain.Recording, version int, p float64) events.STTProgressEvent {
 	return events.STTProgressEvent{RecordingID: rec.ID, UserID: rec.UserID, Version: version, Progress: p, At: time.Now()}
 }
@@ -98,8 +113,14 @@ func TestProcessingHappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != domain.StatusReady || got.Progress != nil || *got.DurationSeconds != 61.5 || len(got.Peaks) != 3 || *got.PlaybackBytes != int64(len(fakePlayback)) {
-		t.Fatalf("ready = %+v", got.Recording)
+	if got.Status != domain.StatusAnalyzing || got.Progress != nil || *got.DurationSeconds != 61.5 || len(got.Peaks) != 3 || *got.PlaybackBytes != int64(len(fakePlayback)) {
+		t.Fatalf("transcribed = %+v", got.Recording)
+	}
+	// Запрос разбора — в очередь пресета записи, с ключом расшифровки и поясом пользователя; без текста.
+	areq := e.lastAnalysisRequest(t, "fast")
+	if areq.RecordingID != rec.ID || areq.Version != 1 || areq.TranscriptKey != ev.TranscriptKey ||
+		areq.Timezone != "Europe/Berlin" || len(areq.Categories) != 4 || !areq.RecordedAt.Equal(rec.CreatedAt) {
+		t.Errorf("analysis request = %+v", areq)
 	}
 	tr := got.Transcript
 	if tr == nil || tr.Text != "Нужно купить хлеба к ужину. Позвонить маме в пятницу." || len(tr.Segments) != 2 ||
@@ -127,7 +148,7 @@ func TestProcessingHappyPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, _ := e.r.Get(e.ctx, p, rec.ID)
-	if again.Status != domain.StatusReady || again.Progress != nil || !e.exists(t, ev.PlaybackKey) {
+	if again.Status != domain.StatusAnalyzing || again.Progress != nil || !e.exists(t, ev.PlaybackKey) {
 		t.Errorf("after duplicates = %+v", again.Recording)
 	}
 
@@ -195,7 +216,7 @@ func TestProcessingDiscardsStaleResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ = e.r.Get(e.ctx, p, rec.ID)
-	if got.Status != domain.StatusReady || got.Transcript.Text != "новый результат" || !e.exists(t, fresh.PlaybackKey) {
+	if got.Status != domain.StatusAnalyzing || got.Transcript.Text != "новый результат" || !e.exists(t, fresh.PlaybackKey) {
 		t.Errorf("fresh = %+v", got.Recording)
 	}
 	// Дубль stt.failed для принятой версии не трогает её файлы.
@@ -277,11 +298,11 @@ func TestProcessingFailsStalledTranscriptions(t *testing.T) {
 	waiting := e.upload(t, p, "waiting.m4a", audio(1000, 8))
 	_ = e.p.STTProgress(e.ctx, progress(stuck, 1, 0.2))
 
-	if n, err := e.p.FailStalled(e.ctx, time.Hour); err != nil || n != 0 {
+	if n, err := e.p.FailStalled(e.ctx, time.Hour, time.Hour); err != nil || n != 0 {
 		t.Fatalf("fresh progress counted as stalled: %d %v", n, err)
 	}
 	time.Sleep(20 * time.Millisecond)
-	if n, err := e.p.FailStalled(e.ctx, 10*time.Millisecond); err != nil || n != 1 {
+	if n, err := e.p.FailStalled(e.ctx, 10*time.Millisecond, time.Hour); err != nil || n != 1 {
 		t.Fatalf("stalled = %d, %v", n, err)
 	}
 	got, _ := e.r.Get(e.ctx, p, stuck.ID)

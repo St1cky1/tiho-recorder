@@ -18,6 +18,39 @@ class Segment:
     text: str
 
 
+@dataclass(frozen=True)
+class Word:
+    start: float
+    end: float
+    text: str  # как у whisper: с пробелом в начале
+
+
+# Конец предложения: точка, восклицательный или вопросительный знак, многоточие (и закрывающие кавычки после).
+_SENTENCE_END = ".!?…"
+_TRAILING = "\"'»)]”"
+
+
+def split_sentences(words: list[Word]) -> list[Segment]:
+    """Режет слова сегмента на предложения: у каждого свои начало и конец.
+
+    Whisper отдаёт сегменты до 30 секунд; задача, сказанная в середине, иначе ссылалась бы на начало сегмента.
+    """
+    out: list[Segment] = []
+    current: list[Word] = []
+    for w in words:
+        current.append(w)
+        if w.text.strip().rstrip(_TRAILING)[-1:] in tuple(_SENTENCE_END):
+            out.append(_join(current))
+            current = []
+    if current:
+        out.append(_join(current))
+    return [s for s in out if s.text]
+
+
+def _join(words: list[Word]) -> Segment:
+    return Segment(start=words[0].start, end=words[-1].end, text="".join(w.text for w in words).strip())
+
+
 class Engine(Protocol):
     model_name: str
 
@@ -41,6 +74,7 @@ class FasterWhisperEngine:
 
         self.model_name = cfg.model
         self._beam_size = cfg.beam_size
+        self._sentences = cfg.sentences
         self._model = WhisperModel(cfg.model, device=cfg.device, compute_type=cfg.compute_type)
 
     def transcribe(self, audio: np.ndarray, language: str | None) -> tuple[Iterator[Segment], str]:
@@ -51,10 +85,15 @@ class FasterWhisperEngine:
             vad_filter=True,
             # Без опоры на предыдущий текст модель реже зацикливается на длинных записях.
             condition_on_previous_text=False,
+            word_timestamps=self._sentences,
         )
 
         def gen() -> Iterator[Segment]:
             for s in segments:
+                if self._sentences and s.words:
+                    words = [Word(float(w.start), float(w.end), w.word) for w in s.words]
+                    yield from split_sentences(words)
+                    continue
                 text = s.text.strip()
                 if text:
                     yield Segment(start=float(s.start), end=float(s.end), text=text)

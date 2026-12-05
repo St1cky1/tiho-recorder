@@ -18,6 +18,7 @@ const (
 	ErrorAudioUnreadable = "audio_unreadable"
 	ErrorAudioTooLong    = "audio_too_long"
 	ErrorNoSpeech        = "no_speech"
+	ErrorAnalysisFailed  = "analysis_failed"
 	ErrorInternal        = "internal"
 )
 
@@ -26,6 +27,7 @@ var processingMessages = map[string]string{
 	ErrorAudioUnreadable: "Не удалось прочитать аудио: файл повреждён или формат не поддерживается.",
 	ErrorAudioTooLong:    "Запись длиннее допустимого.",
 	ErrorNoSpeech:        "В записи не найдено речи.",
+	ErrorAnalysisFailed:  "Не удалось разобрать запись. Расшифровка готова: можно повторить или выбрать другую модель.",
 	ErrorInternal:        "Не удалось обработать запись. Попробуй повторить.",
 }
 
@@ -43,6 +45,7 @@ type Transcript struct {
 	Language    string
 	Model       string
 	Segments    []Segment
+	S3Key       string // TranscriptArtifact в S3: его читает pipeline для разбора
 	CreatedAt   time.Time
 }
 
@@ -68,10 +71,28 @@ type Transcription struct {
 	PlaybackBytes   int64
 }
 
-// RecordingDetail — запись вместе с расшифровкой (nil, пока её нет).
+// RecordingDetail — запись вместе с расшифровкой и разбором (nil, пока их нет) и задачами.
 type RecordingDetail struct {
 	Recording
 	Transcript *Transcript
+	Analysis   *Analysis
+	Tasks      []Task
+}
+
+// PendingPreset — пресет идущего переразбора: прежний разбор ещё показывается.
+func (d RecordingDetail) PendingPreset() *string {
+	if d.Status != StatusAnalyzing || d.Analysis == nil {
+		return nil
+	}
+	p := d.ModelPreset
+	return &p
+}
+
+// RecordingExtras — выжимка и счётчики задач для карточки в списке.
+type RecordingExtras struct {
+	SummaryPreview *string
+	Suggested      int
+	Accepted       int
 }
 
 func (r *Recording) transcribing(version int) bool {
@@ -95,8 +116,8 @@ func (r *Recording) TranscriptionProgress(version int, progress float64) error {
 	return nil
 }
 
-// CompleteTranscription принимает результат распознавания. Без речи — ошибка no_speech, но копия для
-// плеера сохраняется: запись можно прослушать. Разбора пока нет (шаг 5b): запись сразу готова.
+// CompleteTranscription принимает результат распознавания: дальше разбор. Без речи — ошибка no_speech, но копия
+// для плеера сохраняется: запись можно прослушать.
 func (r *Recording) CompleteTranscription(version int, t Transcription) error {
 	if !r.transcribing(version) {
 		return ErrStale
@@ -108,7 +129,7 @@ func (r *Recording) CompleteTranscription(version int, t Transcription) error {
 		r.fail(ErrorNoSpeech)
 		return nil
 	}
-	r.Status, r.Progress = StatusReady, nil
+	r.Status, r.Progress = StatusAnalyzing, nil
 	r.ErrorCode, r.ErrorMessage = nil, nil
 	return nil
 }
@@ -122,13 +143,18 @@ func (r *Recording) FailTranscription(version int, code string) error {
 	return nil
 }
 
-// Stall — распознавание давно не подаёт признаков жизни (обработчик упал, сообщение потеряно).
-// Запись получает ошибку internal, version растёт: опоздавший результат будет отброшен.
+// Stall — обработка давно не подаёт признаков жизни (обработчик упал, сообщение потеряно). Зависшее
+// распознавание даёт ошибку internal, зависший разбор — analysis_failed (расшифровка цела). version растёт:
+// опоздавший результат будет отброшен.
 func (r *Recording) Stall() error {
-	if r.Status != StatusTranscribing {
+	switch r.Status {
+	case StatusTranscribing:
+		r.fail(ErrorInternal)
+	case StatusAnalyzing:
+		r.fail(ErrorAnalysisFailed)
+	default:
 		return ErrInvalidState
 	}
-	r.fail(ErrorInternal)
 	r.Version++
 	return nil
 }
