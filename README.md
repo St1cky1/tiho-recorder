@@ -16,7 +16,7 @@
 ```
 Мобильное (Expo) ─HTTPS─▶ api (Go, chi) ──▶ Postgres
       │                      │  └─ outbox ─▶ RabbitMQ
-      └─ presigned PUT ─▶ S3 (SeaweedFS локально)
+      └─ presigned multipart PUT ─▶ S3 (SeaweedFS локально)
                                               │
 RabbitMQ ─ stt.requested ──────▶ pipeline (Go) ─gRPC─▶ stt (Python: GigaAM / faster-whisper)
          ─ analysis.requested ─▶ pipeline (Go) ─HTTP─▶ llama.cpp (своя LLM)
@@ -70,7 +70,7 @@ make help    # все команды
 ```sh
 make run         # api нативно: миграции + сервер на :8080 (нужен make up)
 make stack       # то же в контейнерах: сборка образа, миграции, api с healthcheck
-make test        # unit + интеграционные тесты (настоящий Postgres в Docker через testcontainers)
+make test        # unit + интеграционные тесты (Postgres, SeaweedFS, RabbitMQ в Docker через testcontainers)
 make test-unit   # только unit, без Docker
 make lint        # go vet + golangci-lint
 make gen         # код из contracts/openapi.yaml (oapi-codegen) и SQL (sqlc)
@@ -82,7 +82,11 @@ make admin cmd="create-user -name Админ -role admin"   # первый ад�
 Остальные команды админа — `make admin`; в контейнере — `docker compose -f deploy/compose.yml exec api service admin ...`.
 
 Настройки — переменные окружения `TIHO_*` (см. `deploy/.env.example` и `backend/internal/api/config`).
-Чтобы телефон в той же Wi-Fi-сети достучался до api, добавь LAN-адрес Mac в `TIHO_ALLOWED_HOSTS`.
+Чтобы телефон в той же Wi-Fi-сети достучался до api, добавь LAN-адрес Mac в `TIHO_ALLOWED_HOSTS`, а для загрузки
+файлов задай `TIHO_S3_PUBLIC_ENDPOINT=http://<LAN-адрес>:8333`: телефон грузит аудио прямо в S3 по подписанным URL.
+
+Загрузка записи: `POST /api/v1/uploads` → `PUT` частей по выданным URL → `POST /api/v1/uploads/{id}/complete`.
+Запись встаёт в `queued`, событие `stt.requested` уходит в RabbitMQ через outbox (его обработает `pipeline` на шаге 5).
 Инструменты (oapi-codegen, sqlc, golangci-lint) закреплены в `backend/tools/go.mod` и ставятся сами при первом вызове.
 
 Все пароли в репозитории — только для локальной разработки. Переопределить: `cp deploy/.env.example deploy/.env`.

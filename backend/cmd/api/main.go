@@ -21,11 +21,14 @@ import (
 
 	httpadapter "github.com/St1cky1/tiho-recorder/backend/internal/api/adapter/http"
 	pgrepo "github.com/St1cky1/tiho-recorder/backend/internal/api/adapter/postgres"
+	s3store "github.com/St1cky1/tiho-recorder/backend/internal/api/adapter/s3"
 	"github.com/St1cky1/tiho-recorder/backend/internal/api/config"
+	"github.com/St1cky1/tiho-recorder/backend/internal/api/domain"
 	"github.com/St1cky1/tiho-recorder/backend/internal/api/usecase"
 	"github.com/St1cky1/tiho-recorder/backend/internal/platform/logger"
 	"github.com/St1cky1/tiho-recorder/backend/internal/platform/migrate"
 	"github.com/St1cky1/tiho-recorder/backend/internal/platform/postgres"
+	"github.com/St1cky1/tiho-recorder/backend/internal/platform/rabbitmq"
 	"github.com/St1cky1/tiho-recorder/backend/migrations"
 )
 
@@ -76,15 +79,36 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 	defer pool.Close()
 
+	objects := s3store.New(s3store.Config{
+		Endpoint:       cfg.S3Endpoint,
+		PublicEndpoint: cfg.S3PublicEndpoint,
+		Region:         cfg.S3Region,
+		Bucket:         cfg.S3Bucket,
+		AccessKey:      cfg.S3AccessKey,
+		SecretKey:      cfg.S3SecretKey,
+	})
+	publisher := rabbitmq.NewPublisher(cfg.RabbitMQURL)
+	defer func() { _ = publisher.Close() }()
+
 	system := usecase.NewSystem(pool, cfg.RegistrationMode, usecase.Limits{
 		MaxUploadBytes:     cfg.MaxUploadBytes,
 		MaxDurationSeconds: cfg.MaxDurationSeconds,
-	})
+	}, objects)
 	accounts, err := newAccounts(cfg, pgrepo.New(pool))
 	if err != nil {
 		return err
 	}
-	go cleanupLoop(ctx, log, accounts)
+	store := pgrepo.NewRecordings(pool)
+	recordings := usecase.NewRecordings(store, objects, usecase.RecordingsConfig{
+		Limits:       domain.UploadLimits{MaxBytes: cfg.MaxUploadBytes, MaxDurationSeconds: cfg.MaxDurationSeconds},
+		ModelPresets: cfg.ModelPresets,
+		UploadTTL:    cfg.UploadTTL,
+		PartURLTTL:   time.Hour,
+		GetURLTTL:    5 * time.Minute,
+	}, nil)
+	relay := usecase.NewOutboxRelay(store.Outbox(), publisher, nil)
+	go cleanupLoop(ctx, log, accounts, recordings, relay)
+	go relayLoop(ctx, log, relay)
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -92,6 +116,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Log:            log,
 			System:         system,
 			Accounts:       accounts,
+			Recordings:     recordings,
 			AllowedHosts:   cfg.AllowedHosts,
 			RequestTimeout: cfg.RequestTimeout,
 			MaxBodyBytes:   cfg.MaxBodyBytes,
@@ -199,9 +224,9 @@ func newAccounts(cfg config.Config, repo usecase.Repo) (*usecase.Accounts, error
 	}, nil)
 }
 
-// cleanupLoop раз в 10 минут удаляет устаревшие попытки входа, коды и сеансы.
-// Несколько копий api могут делать это одновременно: удаление идемпотентно.
-func cleanupLoop(ctx context.Context, log *slog.Logger, accounts *usecase.Accounts) {
+// cleanupLoop раз в 10 минут удаляет устаревшие попытки входа, коды и сеансы, отменяет просроченные
+// загрузки и чистит опубликованные события. Копии api могут делать это одновременно: всё идемпотентно.
+func cleanupLoop(ctx context.Context, log *slog.Logger, accounts *usecase.Accounts, recordings *usecase.Recordings, relay *usecase.OutboxRelay) {
 	t := time.NewTicker(10 * time.Minute)
 	defer t.Stop()
 	for {
@@ -212,10 +237,52 @@ func cleanupLoop(ctx context.Context, log *slog.Logger, accounts *usecase.Accoun
 		case n > 0:
 			log.Info("auth cleanup", slog.Int64("deleted", n))
 		}
+		aborted, err := recordings.CleanupUploads(ctx)
+		switch {
+		case err != nil && ctx.Err() == nil:
+			log.Warn("upload cleanup failed", slog.String("error", err.Error()))
+		case aborted > 0:
+			log.Info("upload cleanup", slog.Int("aborted", aborted))
+		}
+		if _, err := relay.Cleanup(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("outbox cleanup failed", slog.String("error", err.Error()))
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+	}
+}
+
+// relayLoop публикует события outbox в RabbitMQ. Пока брокер недоступен, события копятся в базе,
+// а попытки идут всё реже (до 30 с); после восстановления очередь разбирается целиком.
+func relayLoop(ctx context.Context, log *slog.Logger, relay *usecase.OutboxRelay) {
+	const batch = 100
+	wait, failing := time.Second, false
+	for {
+		n, err := relay.PublishBatch(ctx, batch)
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			if !failing {
+				log.Warn("outbox publish failing", slog.String("error", err.Error()))
+			}
+			failing, wait = true, min(wait*2, 30*time.Second)
+		default:
+			if failing {
+				log.Info("outbox publish recovered")
+			}
+			failing, wait = false, time.Second
+			if n == batch {
+				continue // есть ещё: не ждём
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
 		}
 	}
 }

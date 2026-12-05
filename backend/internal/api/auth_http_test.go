@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	httpadapter "github.com/St1cky1/tiho-recorder/backend/internal/api/adapter/http"
 	pgrepo "github.com/St1cky1/tiho-recorder/backend/internal/api/adapter/postgres"
 	"github.com/St1cky1/tiho-recorder/backend/internal/api/domain"
@@ -41,7 +43,12 @@ type apiClient struct {
 
 func newAPI(t *testing.T, mode domain.RegistrationMode) *apiClient {
 	t.Helper()
-	pool := testenv.Postgres(t)
+	return newAPIWith(t, mode, testenv.Postgres(t), nil)
+}
+
+// newAPIWith собирает сервер поверх готовой базы; recordings == nil — без ручек записей.
+func newAPIWith(t *testing.T, mode domain.RegistrationMode, pool *pgxpool.Pool, recordings *usecase.Recordings) *apiClient {
+	t.Helper()
 	accounts, err := usecase.NewAccounts(pgrepo.New(pool), usecase.AccountsConfig{
 		RegistrationMode: mode,
 		SessionTTL:       30 * 24 * time.Hour,
@@ -58,6 +65,7 @@ func newAPI(t *testing.T, mode domain.RegistrationMode) *apiClient {
 		Log:            slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		System:         usecase.NewSystem(pool, mode, usecase.Limits{MaxUploadBytes: 1, MaxDurationSeconds: 1}),
 		Accounts:       accounts,
+		Recordings:     recordings,
 		AllowedHosts:   []string{"127.0.0.1"},
 		RequestTimeout: 5 * time.Second,
 		MaxBodyBytes:   1 << 16,

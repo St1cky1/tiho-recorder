@@ -16,7 +16,8 @@ func env(m map[string]string) func(string) string {
 }
 
 func TestLoadDefaults(t *testing.T) {
-	cfg, err := Load(env(map[string]string{"TIHO_DATABASE_URL": "postgres://example", "TIHO_AUTH_PEPPER": pepper}))
+	cfg, err := Load(env(map[string]string{"TIHO_DATABASE_URL": "postgres://example", "TIHO_AUTH_PEPPER": pepper,
+		"TIHO_S3_ACCESS_KEY": "ak", "TIHO_S3_SECRET_KEY": "sk", "TIHO_RABBITMQ_URL": "amqp://example"}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -42,12 +43,20 @@ func TestLoadDefaults(t *testing.T) {
 		cfg.DefaultLocale != "ru" || strings.Join(cfg.ModelPresets, ",") != "fast,smart" {
 		t.Errorf("auth defaults = %+v", cfg)
 	}
+	if cfg.S3Endpoint != "http://localhost:8333" || cfg.S3PublicEndpoint != cfg.S3Endpoint ||
+		cfg.S3Bucket != "tiho-recordings" || cfg.UploadTTL != 24*time.Hour {
+		t.Errorf("storage defaults = %q, %q, %q, %v", cfg.S3Endpoint, cfg.S3PublicEndpoint, cfg.S3Bucket, cfg.UploadTTL)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
 	cfg, err := Load(env(map[string]string{
 		"TIHO_DATABASE_URL":         "postgres://example",
 		"TIHO_AUTH_PEPPER":          pepper,
+		"TIHO_S3_ACCESS_KEY":        "ak",
+		"TIHO_S3_SECRET_KEY":        "sk",
+		"TIHO_RABBITMQ_URL":         "amqp://example",
+		"TIHO_S3_PUBLIC_ENDPOINT":   "http://192.168.1.20:8333",
 		"TIHO_HTTP_ADDR":            "127.0.0.1:9000",
 		"TIHO_ALLOWED_HOSTS":        " Tiho.Example.com , 192.168.1.20,::1",
 		"TIHO_LOG_LEVEL":            "debug",
@@ -66,6 +75,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.RegistrationMode != domain.RegistrationApproval || cfg.MaxDurationSeconds != 600 {
 		t.Errorf("cfg = %+v", cfg)
+	}
+	if cfg.S3PublicEndpoint != "http://192.168.1.20:8333" {
+		t.Errorf("S3PublicEndpoint = %q", cfg.S3PublicEndpoint)
 	}
 }
 
@@ -87,6 +99,7 @@ func TestLoadReportsAllErrors(t *testing.T) {
 		"TIHO_DATABASE_URL", "TIHO_ALLOWED_HOSTS", "TIHO_LOG_LEVEL",
 		"TIHO_SHUTDOWN_TIMEOUT", "TIHO_MAX_UPLOAD_BYTES", "TIHO_REGISTRATION_MODE",
 		"TIHO_AUTH_PEPPER", "TIHO_COOKIE_SECURE", "TIHO_DEFAULT_TIMEZONE",
+		"TIHO_S3_ACCESS_KEY", "TIHO_S3_SECRET_KEY", "TIHO_RABBITMQ_URL",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %s: %v", want, err)

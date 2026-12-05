@@ -31,6 +31,16 @@ type Config struct {
 	DefaultTimezone string        // TIHO_DEFAULT_TIMEZONE, часовой пояс новых пользователей (IANA)
 	DefaultLocale   string        // TIHO_DEFAULT_LOCALE
 	ModelPresets    []string      // TIHO_MODEL_PRESETS, пресеты моделей; первый — по умолчанию
+
+	S3Endpoint       string        // TIHO_S3_ENDPOINT, адрес S3 для сервера
+	S3PublicEndpoint string        // TIHO_S3_PUBLIC_ENDPOINT, адрес S3 в подписанных URL (его видит телефон); по умолчанию TIHO_S3_ENDPOINT
+	S3Region         string        // TIHO_S3_REGION
+	S3Bucket         string        // TIHO_S3_BUCKET
+	S3AccessKey      string        // TIHO_S3_ACCESS_KEY, обязателен
+	S3SecretKey      string        // TIHO_S3_SECRET_KEY, обязателен; не логируется
+	UploadTTL        time.Duration // TIHO_UPLOAD_TTL, сколько живёт незавершённая загрузка
+
+	RabbitMQURL string // TIHO_RABBITMQ_URL, обязателен; содержит пароль, не логируется
 }
 
 // Load читает настройки через getenv и возвращает все ошибки сразу.
@@ -53,7 +63,15 @@ func Load(getenv func(string) string) (Config, error) {
 		DefaultTimezone:    env.String("TIHO_DEFAULT_TIMEZONE", "Europe/Berlin"),
 		DefaultLocale:      env.String("TIHO_DEFAULT_LOCALE", "ru"),
 		ModelPresets:       env.List("TIHO_MODEL_PRESETS", "fast,smart"),
+		S3Endpoint:         env.String("TIHO_S3_ENDPOINT", "http://localhost:8333"),
+		S3Region:           env.String("TIHO_S3_REGION", "us-east-1"),
+		S3Bucket:           env.String("TIHO_S3_BUCKET", "tiho-recordings"),
+		S3AccessKey:        env.Required("TIHO_S3_ACCESS_KEY"),
+		S3SecretKey:        env.Required("TIHO_S3_SECRET_KEY"),
+		UploadTTL:          env.Duration("TIHO_UPLOAD_TTL", 24*time.Hour),
+		RabbitMQURL:        env.Required("TIHO_RABBITMQ_URL"),
 	}
+	cfg.S3PublicEndpoint = env.String("TIHO_S3_PUBLIC_ENDPOINT", cfg.S3Endpoint)
 	if err := domain.ValidateTimezone(cfg.DefaultTimezone); err != nil {
 		env.Fail("TIHO_DEFAULT_TIMEZONE", err)
 	}

@@ -27,6 +27,19 @@ output-options:
     - adminListRegistrations
     - adminApproveRegistration
     - adminRejectRegistration
+    - createUpload
+    - getUpload
+    - abortUpload
+    - completeUpload
+    - listRecordings
+    - getRecording
+    - patchRecording
+    - deleteRecording
+    - trashRecording
+    - restoreRecording
+    - cancelRecording
+    - retryRecording
+    - getOriginalAudio
 output: oapi.gen.go
 compatibility:
   # Имена значений enum с префиксом типа: без этого Closed/Approval столкнутся с другими enum по мере роста.
