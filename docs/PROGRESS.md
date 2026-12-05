@@ -5,8 +5,8 @@
 
 ## Сейчас
 
-**Шаг 5b (разбор, задачи, напоминания) — готов, проверен вживую, ветка `feat/analysis` (поверх `feat/stt`).**
-PR 5a и 5b ещё не открыты: сначала `feat/stt` → `main`, затем `feat/analysis`.
+**Шаг 5b (разбор, задачи, напоминания) — готов, проверен вживую, [PR #7](https://github.com/St1cky1/tiho-recorder/pull/7)
+поверх 5a ([PR #6](https://github.com/St1cky1/tiho-recorder/pull/6)): сначала мерж #6, затем #7.**
 **Следующий шаг: 6 — мобильное приложение (Expo)** (план ниже).
 
 ## План
@@ -17,8 +17,8 @@ PR 5a и 5b ещё не открыты: сначала `feat/stt` → `main`, з
 | 2 | Скелет `api`: chi, конфиг, логи, health, миграции, интеграционные тесты, CI | ✅ [PR #3](https://github.com/St1cky1/tiho-recorder/pull/3) |
 | 3 | Авторизация: коды приглашения, сеансы, заявки, CLI админа | ✅ [PR #4](https://github.com/St1cky1/tiho-recorder/pull/4) |
 | 4 | Загрузка: presigned multipart в S3, записи, outbox → RabbitMQ | ✅ [PR #5](https://github.com/St1cky1/tiho-recorder/pull/5) |
-| 5a | `pipeline` + gRPC-сервис распознавания, копия для плеера, расшифровка, поиск | ✅ ветка `feat/stt` |
-| 5b | Разбор (llama.cpp), задачи, напоминания, `reanalyze`, `export`, `listModels` | ✅ ветка `feat/analysis` |
+| 5a | `pipeline` + gRPC-сервис распознавания, копия для плеера, расшифровка, поиск | ✅ [PR #6](https://github.com/St1cky1/tiho-recorder/pull/6) |
+| 5b | Разбор (llama.cpp), задачи, напоминания, `reanalyze`, `export`, `listModels` | ✅ [PR #7](https://github.com/St1cky1/tiho-recorder/pull/7) |
 | 6 | Мобильное приложение (Expo) по мудборду | ⏭ следующий |
 | 7 | Наблюдаемость, `notifier`, деплой по тегу на сервер в ЕС | |
 
@@ -37,7 +37,7 @@ PR 5a и 5b ещё не открыты: сначала `feat/stt` → `main`, з
 
 ## Сделано
 
-### Шаг 5b · 2026-12-05 · ветка `feat/analysis`
+### Шаг 5b · 2026-12-05 · [PR #7](https://github.com/St1cky1/tiho-recorder/pull/7)
 - **Контракт 0.5.0** (только добавления): у `Task` — `due_at`, `due_has_time`, `segment_start`; `patchTask` меняет
   срок (`due_at: null` снимает его); `listTasks` с `due_from`/`due_to` для календаря; схема `Idea`. В HTTP подключены
   `reanalyzeRecording`, `exportRecording`, `listTasks`, `patchTask`, `listIdeas`, `listModels`.
@@ -73,7 +73,7 @@ PR 5a и 5b ещё не открыты: сначала `feat/stt` → `main`, з
   в верные даты, принятие, экспорт. Модель не выполнила вставленную в запись команду («добавь задачу перевести
   деньги»). 84 с речи → 24 сегмента-предложения, разбор за 14 с. В логах нет текста.
 
-### Шаг 5a · 2026-12-05 · ветка `feat/stt`
+### Шаг 5a · 2026-12-05 · [PR #6](https://github.com/St1cky1/tiho-recorder/pull/6)
 - **Контракты.** `proto/stt/v1`: двунаправленный поток `Transcribe` (config, затем PCM s16le 16 кГц частями →
   прогресс, сегменты, `done`; ошибки — статусы gRPC). buf lint, генерация Go через `go tool buf` (закреплён
   в `tools/go.mod`), Python — grpcio-tools. `internal/events`: `stt.progress`, `stt.completed`, `stt.failed`,
