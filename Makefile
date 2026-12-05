@@ -27,10 +27,11 @@ STT_PY   := $(STT_VENV)/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help up down ps logs psql nuke stack run run-pipeline migrate admin test test-unit lint fmt gen proto-lint build \
-	stt-setup stt-run stt-test stt-gen llm-setup llm-run
+	stt-setup stt-run stt-test stt-gen llm-setup llm-run \
+	mobile-setup mobile-ios mobile-android mobile-start mobile-test mobile-gen
 
 help: ## Показать команды
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
 up: ## Поднять инфраструктуру (Postgres, RabbitMQ, SeaweedFS) и дождаться готовности
 	$(COMPOSE) up -d --wait postgres rabbitmq seaweedfs
@@ -129,3 +130,23 @@ stt-test: ## Тесты сервиса распознавания (без мод
 stt-gen: ## Сгенерировать Python-код из proto/ (grpcio-tools)
 	cd ml/stt && .venv/bin/python -m grpc_tools.protoc -I ../../proto --python_out=. --pyi_out=. \
 		--grpc_python_out=. ../../proto/stt/v1/stt.proto
+
+# ─── мобильное приложение (mobile, Expo)
+
+mobile-setup: ## Зависимости мобильного приложения (npm ci)
+	cd mobile && npm ci
+
+mobile-ios: ## Собрать и запустить на iOS-симуляторе (сборка для разработки; api — make stack)
+	cd mobile && npx expo run:ios
+
+mobile-android: ## Собрать и запустить на Android (эмулятор или телефон по USB; api — make stack)
+	cd mobile && npx expo run:android
+
+mobile-start: ## Только Metro для уже установленной сборки
+	cd mobile && npx expo start --dev-client
+
+mobile-test: ## Проверки мобильного: типы, линтер, тесты
+	cd mobile && npm run typecheck && npm run lint && npm test
+
+mobile-gen: ## Типы клиента API из contracts/openapi.yaml (openapi-typescript)
+	cd mobile && npm run gen:api
