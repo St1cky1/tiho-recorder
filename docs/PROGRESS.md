@@ -5,7 +5,7 @@
 
 ## Сейчас
 
-**Следующий шаг: 5 — конвейер обработки.** Начинать с ветки от свежего `main` (после мерджа PR шага 4).
+**Следующий шаг: 5 — конвейер обработки.** Начинать с ветки от свежего `main` (после мерджа PR #5).
 
 ## План
 
@@ -14,7 +14,7 @@
 | 1 | Структура монорепо, локальная инфраструктура, контракт v0.2.0, мудборд | ✅ [PR #1](https://github.com/St1cky1/tiho-recorder/pull/1) |
 | 2 | Скелет `api`: chi, конфиг, логи, health, миграции, интеграционные тесты, CI | ✅ [PR #3](https://github.com/St1cky1/tiho-recorder/pull/3) |
 | 3 | Авторизация: коды приглашения, сеансы, заявки, CLI админа | ✅ [PR #4](https://github.com/St1cky1/tiho-recorder/pull/4) |
-| 4 | Загрузка: presigned multipart в S3, записи, outbox → RabbitMQ | ✅ PR шага 4 (`feat/uploads`) |
+| 4 | Загрузка: presigned multipart в S3, записи, outbox → RabbitMQ | ✅ [PR #5](https://github.com/St1cky1/tiho-recorder/pull/5) |
 | 5 | `pipeline` + gRPC-сервис распознавания + llama.cpp, задачи и напоминания | ⏭ следующий |
 | 6 | Мобильное приложение (Expo) по мудборду | |
 | 7 | Наблюдаемость, `notifier`, деплой по тегу на сервер в ЕС | |
@@ -41,7 +41,7 @@
 
 ## Сделано
 
-### Шаг 4 · 2026-12-05 · PR шага 4 (`feat/uploads`)
+### Шаг 4 · 2026-12-05 · [PR #5](https://github.com/St1cky1/tiho-recorder/pull/5)
 - Контракт 0.4.0: `POST /uploads`, `GET`/`DELETE /uploads/{id}`, `POST /uploads/{id}/complete`; убраны
   `uploadRecording` и `UploadResult`; исходник — `302` на подписанный URL. Несовместимая правка до шага 6 —
   записана в журнал решений. Заодно убран дубль ключа `404` в `adminDeleteSession` (контракт не проходил линтер).
