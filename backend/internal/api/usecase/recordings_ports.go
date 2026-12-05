@@ -1,0 +1,105 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/St1cky1/tiho-recorder/backend/internal/api/domain"
+)
+
+// RecordingFilter — фильтры и страница архива.
+type RecordingFilter struct {
+	UserID       uuid.UUID
+	Trash        bool
+	UpdatedSince *time.Time
+	Category     *string
+	Favorite     *bool
+	Status       *domain.RecordingStatus
+	Query        *string
+	After        *RecordingCursor
+	Limit        int
+}
+
+// RecordingCursor — позиция в архиве: (created_at, id) последней записи страницы.
+type RecordingCursor struct {
+	CreatedAt time.Time
+	ID        uuid.UUID
+}
+
+// RecordingStore — хранилище записей, загрузок и outbox (реализует adapter/postgres).
+type RecordingStore interface {
+	InTx(ctx context.Context, fn func(RecordingStore) error) error
+
+	UserDefaultPreset(ctx context.Context, userID uuid.UUID) (string, error)
+
+	// CreateUpload возвращает false, если загрузка с таким Idempotency-Key уже есть.
+	CreateUpload(ctx context.Context, u domain.Upload) (domain.Upload, bool, error)
+	UploadByKey(ctx context.Context, userID, key uuid.UUID) (domain.Upload, bool, error)
+	GetUpload(ctx context.Context, userID, id uuid.UUID) (domain.Upload, bool, error)
+	GetUploadForUpdate(ctx context.Context, userID, id uuid.UUID) (domain.Upload, bool, error)
+	CloseUpload(ctx context.Context, id uuid.UUID, status domain.UploadStatus, recordingID uuid.UUID, duplicate bool, at time.Time) error
+	LockExpiredUploads(ctx context.Context, now time.Time, limit int) ([]domain.Upload, error)
+	DeleteClosedUploads(ctx context.Context, before time.Time) (int64, error)
+
+	CreateRecording(ctx context.Context, r domain.Recording, sha256 []byte) (domain.Recording, error)
+	FindRecordingBySHA256(ctx context.Context, userID uuid.UUID, sum []byte) (domain.Recording, error)
+	GetRecording(ctx context.Context, userID, id uuid.UUID) (domain.Recording, error)
+	GetRecordingForUpdate(ctx context.Context, userID, id uuid.UUID) (domain.Recording, error)
+	ListRecordings(ctx context.Context, f RecordingFilter) ([]domain.Recording, error)
+	SaveRecording(ctx context.Context, r domain.Recording) (domain.Recording, error)
+	// DeleteRecording удаляет запись, её загрузки и все производные данные (каскадом).
+	DeleteRecording(ctx context.Context, userID, id uuid.UUID) error
+
+	// EnqueueEvent пишет событие в outbox в текущей транзакции.
+	EnqueueEvent(ctx context.Context, topic string, payload any) error
+}
+
+// UploadedPart — часть, которую S3 уже принял.
+type UploadedPart struct {
+	Number int
+	Size   int64
+	ETag   string
+}
+
+// ErrNoSuchUpload — S3 не знает такую multipart-загрузку (уже собрана или отменена).
+var ErrNoSuchUpload = errors.New("no such multipart upload")
+
+// ObjectStore — хранилище файлов (S3). Реализует adapter/s3.
+type ObjectStore interface {
+	CreateMultipart(ctx context.Context, key, contentType string) (uploadID string, err error)
+	PresignPart(ctx context.Context, key, uploadID string, part int, ttl time.Duration) (string, error)
+	// ListParts возвращает ErrNoSuchUpload, если загрузки уже нет.
+	ListParts(ctx context.Context, key, uploadID string) ([]UploadedPart, error)
+	CompleteMultipart(ctx context.Context, key, uploadID string, parts []UploadedPart) error
+	AbortMultipart(ctx context.Context, key, uploadID string) error
+	// ObjectSize возвращает domain.ErrNotFound, если объекта нет.
+	ObjectSize(ctx context.Context, key string) (int64, error)
+	// PresignGet — ссылка на скачивание; filename уходит в Content-Disposition ответа S3.
+	PresignGet(ctx context.Context, key, filename string, ttl time.Duration) (string, error)
+	DeletePrefix(ctx context.Context, prefix string) error
+}
+
+// OutboxMessage — событие, ожидающее публикации.
+type OutboxMessage struct {
+	ID      int64
+	Topic   string
+	Payload []byte
+}
+
+// OutboxStore — очередь неопубликованных событий.
+type OutboxStore interface {
+	InTx(ctx context.Context, fn func(OutboxStore) error) error
+	// LockUnpublished блокирует до limit событий (SKIP LOCKED: копии api делят работу).
+	LockUnpublished(ctx context.Context, limit int) ([]OutboxMessage, error)
+	MarkPublished(ctx context.Context, ids []int64, at time.Time) error
+	MarkFailed(ctx context.Context, id int64, reason string) error
+	DeletePublished(ctx context.Context, before time.Time) (int64, error)
+}
+
+// Publisher — брокер сообщений (RabbitMQ). Publish возвращается после подтверждения брокером.
+type Publisher interface {
+	Publish(ctx context.Context, topic, messageID string, body []byte) error
+}

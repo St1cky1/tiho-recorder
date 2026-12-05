@@ -31,14 +31,15 @@ type Health struct {
 
 // System отвечает на служебные проверки: доступность и готовность принимать трафик.
 type System struct {
-	db               Pinger
+	deps             []Pinger
 	registrationMode domain.RegistrationMode
 	limits           Limits
 }
 
-// NewSystem создаёт сценарии служебных проверок.
-func NewSystem(db Pinger, mode domain.RegistrationMode, limits Limits) *System {
-	return &System{db: db, registrationMode: mode, limits: limits}
+// NewSystem создаёт сценарии служебных проверок. more — другие обязательные зависимости (S3).
+// RabbitMQ сюда не входит: благодаря outbox api принимает записи и при недоступном брокере.
+func NewSystem(db Pinger, mode domain.RegistrationMode, limits Limits, more ...Pinger) *System {
+	return &System{deps: append([]Pinger{db}, more...), registrationMode: mode, limits: limits}
 }
 
 // Health не трогает базу: процесс жив и знает свои настройки.
@@ -48,5 +49,10 @@ func (s *System) Health() Health {
 
 // Ready проверяет зависимости, без которых сервис не может обслуживать запросы.
 func (s *System) Ready(ctx context.Context) error {
-	return s.db.Ping(ctx)
+	for _, d := range s.deps {
+		if err := d.Ping(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
 }

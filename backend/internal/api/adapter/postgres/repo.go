@@ -184,6 +184,14 @@ func (r *Repo) ListUserStats(ctx context.Context, now time.Time, id *uuid.UUID) 
 	if err != nil {
 		return nil, err
 	}
+	recs, err := r.q.RecordingStats(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	byRecs := make(map[uuid.UUID]db.RecordingStatsRow, len(recs))
+	for _, rs := range recs {
+		byRecs[rs.UserID] = rs
+	}
 	bySession := make(map[uuid.UUID]db.SessionStatsRow, len(sessions))
 	for _, s := range sessions {
 		bySession[s.UserID] = s
@@ -195,6 +203,9 @@ func (r *Repo) ListUserStats(ctx context.Context, now time.Time, id *uuid.UUID) 
 	out := make([]domain.UserStats, 0, len(users))
 	for _, u := range users {
 		st := domain.UserStats{User: toUser(u)}
+		if rs, ok := byRecs[u.ID]; ok {
+			st.RecordingsCount, st.StorageBytes = int(rs.Recordings), rs.Bytes
+		}
 		if s, ok := bySession[u.ID]; ok {
 			seen := s.LastSeenAt
 			st.LastSeenAt = &seen

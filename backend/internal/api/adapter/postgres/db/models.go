@@ -27,6 +27,42 @@ type LoginCode struct {
 	RevokedAt *time.Time
 }
 
+type Outbox struct {
+	ID          int64
+	Topic       string
+	Payload     []byte
+	CreatedAt   time.Time
+	PublishedAt *time.Time
+	Attempts    int32
+	LastError   *string
+}
+
+type Recording struct {
+	ID              uuid.UUID
+	UserID          uuid.UUID
+	Status          string
+	Version         int32
+	Title           string
+	TitleManual     bool
+	Category        string
+	CategoryManual  bool
+	Favorite        bool
+	Source          string
+	Filename        string
+	ContentType     string
+	Bytes           int64
+	Sha256          []byte
+	DurationSeconds *float32
+	RecordedAt      *time.Time
+	ModelPreset     string
+	S3Key           string
+	ErrorCode       *string
+	ErrorMessage    *string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	DeletedAt       *time.Time
+}
+
 type Registration struct {
 	ID              uuid.UUID
 	DisplayName     string
@@ -52,6 +88,29 @@ type Session struct {
 	LastUsedAt time.Time
 	ExpiresAt  time.Time
 	RevokedAt  *time.Time
+}
+
+type Upload struct {
+	ID              uuid.UUID
+	UserID          uuid.UUID
+	IdempotencyKey  uuid.UUID
+	RecordingID     uuid.UUID
+	Duplicate       bool
+	S3Key           string
+	S3UploadID      string
+	Filename        string
+	ContentType     string
+	Bytes           int64
+	PartSize        int64
+	Sha256          []byte
+	DurationSeconds *float32
+	RecordedAt      *time.Time
+	Source          string
+	ModelPreset     string
+	Status          string
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+	ClosedAt        *time.Time
 }
 
 type User struct {

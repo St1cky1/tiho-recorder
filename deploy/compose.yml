@@ -96,6 +96,14 @@ services:
       TIHO_AUTH_PEPPER: ${TIHO_AUTH_PEPPER:-local-dev-pepper-not-a-secret-0123456789}
       # Локально api работает по HTTP: без этого браузер не сохранит cookie админки.
       TIHO_COOKIE_SECURE: ${TIHO_COOKIE_SECURE:-false}
+      TIHO_S3_ENDPOINT: http://seaweedfs:8333
+      # Адрес S3 в подписанных URL. Для телефона — LAN-адрес Mac, например http://192.168.1.20:8333.
+      TIHO_S3_PUBLIC_ENDPOINT: ${TIHO_S3_PUBLIC_ENDPOINT:-http://localhost:8333}
+      TIHO_S3_BUCKET: ${S3_BUCKET:-tiho-recordings}
+      # Локальные ключи из deploy/seaweedfs/s3.json.
+      TIHO_S3_ACCESS_KEY: tiho-dev-access-key
+      TIHO_S3_SECRET_KEY: tiho-dev-secret-key-local-only
+      TIHO_RABBITMQ_URL: amqp://${RABBITMQ_USER:-tiho}:${RABBITMQ_PASSWORD:-tiho-dev}@rabbitmq:5672/
     depends_on:
       postgres:
         condition: service_healthy
@@ -111,6 +119,10 @@ services:
     depends_on:
       api-migrate:
         condition: service_completed_successfully
+      seaweedfs-init:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "/usr/local/bin/service", "healthcheck"]
       interval: 10s

@@ -21,6 +21,7 @@ type Options struct {
 	Log            *slog.Logger
 	System         *usecase.System
 	Accounts       *usecase.Accounts
+	Recordings     *usecase.Recordings
 	AllowedHosts   []string
 	RequestTimeout time.Duration
 	MaxBodyBytes   int64
@@ -46,7 +47,7 @@ func NewRouter(o Options) http.Handler {
 	})
 
 	auth := &authenticator{accounts: o.Accounts, cookieSecure: o.CookieSecure}
-	h := &handlers{log: o.Log, system: o.System, accounts: o.Accounts, auth: auth}
+	h := &handlers{log: o.Log, system: o.System, accounts: o.Accounts, recordings: o.Recordings, auth: auth}
 	r.Get(ReadyPath, h.ready)
 
 	strict := oapi.NewStrictHandlerWithOptions(h, nil, oapi.StrictHTTPServerOptions{
@@ -63,10 +64,11 @@ func NewRouter(o Options) http.Handler {
 
 // handlers реализует oapi.StrictServerInterface: по методу на операцию контракта.
 type handlers struct {
-	log      *slog.Logger
-	system   *usecase.System
-	accounts *usecase.Accounts
-	auth     *authenticator
+	log        *slog.Logger
+	system     *usecase.System
+	accounts   *usecase.Accounts
+	recordings *usecase.Recordings
+	auth       *authenticator
 }
 
 var _ oapi.StrictServerInterface = (*handlers)(nil)

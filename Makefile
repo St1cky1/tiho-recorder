@@ -5,6 +5,9 @@ TOOL    := go tool -modfile=tools/go.mod
 export TIHO_DATABASE_URL ?= postgres://tiho:tiho-dev@localhost:5432/tiho?sslmode=disable
 export TIHO_AUTH_PEPPER  ?= local-dev-pepper-not-a-secret-0123456789
 export TIHO_COOKIE_SECURE ?= false
+export TIHO_S3_ACCESS_KEY ?= tiho-dev-access-key
+export TIHO_S3_SECRET_KEY ?= tiho-dev-secret-key-local-only
+export TIHO_RABBITMQ_URL ?= amqp://tiho:tiho-dev@localhost:5672/
 
 .DEFAULT_GOAL := help
 .PHONY: help up down ps logs psql nuke stack run migrate admin test test-unit lint fmt gen build

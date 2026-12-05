@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Тихо API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Публичный REST-контракт «Тихо»: мобильное приложение и веб-админка.
 
@@ -30,6 +30,18 @@ info:
 
     Код одноразовый, по умолчанию живёт 24 часа. Выдача нового кода гасит прежние неиспользованные коды
     этого пользователя. В базе хранятся только хэши кодов и токенов.
+
+    ## Загрузка
+
+    Аудио идёт мимо `api`, прямо в S3, частями (presigned multipart):
+
+    1. `POST /uploads` с метаданными и `Idempotency-Key` → `upload_id`, размер части и подписанные URL частей.
+    2. Приложение отправляет части `PUT` по этим URL (в любом порядке, с повторами). Ответ S3 приложению не нужен.
+    3. `POST /uploads/{id}/complete` → сервер собирает файл, проверяет размер и создаёт запись в статусе `queued`.
+
+    После обрыва сети приложение вызывает `GET /uploads/{id}`: свежие URL и номера уже загруженных частей.
+    Повтор `POST /uploads` с тем же `Idempotency-Key` возвращает ту же загрузку, повтор `complete` — ту же запись.
+    Незавершённые загрузки живут сутки, затем сервер их отменяет.
 
     ## Жизненный цикл записи
 
@@ -83,6 +95,8 @@ info:
       о которых клиенты предупреждены. Клиенты игнорируют неизвестные поля.
     - Удаление или переименование полей и смена смысла — только в `v2`. Установленные у тестеров
       версии приложения должны продолжать работать после деплоя сервера.
+    - Исключение: пока приложение не вышло к тестерам (до шага 6), `v1` ещё меняется несовместимо, если это
+      записано в журнал решений. Так в 0.4.0 загрузка сырыми байтами заменена на presigned multipart.
 
     ## Приватность
 
@@ -329,6 +343,123 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  # ─────────────────────────────── uploads
+  /api/v1/uploads:
+    post:
+      tags: [recordings]
+      summary: Начать загрузку аудио
+      description: |
+        **Idempotency-Key обязателен.** Приложение генерирует UUID, когда запись появилась на телефоне, и повторяет
+        запрос с тем же ключом после обрыва сети («записал на улице, отправилось позже»). Повтор возвращает ту же
+        загрузку (`200`) со свежими URL, а если она уже завершена — с готовой записью.
+
+        Если передан `sha256` и у пользователя уже есть запись с тем же файлом, загрузка не нужна: ответ `200`,
+        `status=completed`, `duplicate=true` и существующая запись.
+      operationId: createUpload
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, content_type, bytes]
+              properties:
+                filename: { type: string, minLength: 1, maxLength: 255, description: 'Исходное имя файла. В ключ S3 не попадает.' }
+                content_type: { type: string, example: audio/mp4, description: 'Только audio/*' }
+                bytes: { type: integer, minimum: 1, description: 'Не больше max_upload_bytes из /health' }
+                sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: 'Для поиска дублей в пределах пользователя' }
+                duration_seconds: { type: number, minimum: 0, description: 'Оценка с устройства; точную длительность определит конвейер' }
+                recorded_at: { type: string, format: date-time, description: 'Когда записано на устройстве' }
+                source: { type: string, enum: [app_recording, import, share], default: import }
+                model_preset: { type: string, description: 'Пресет для разбора. Если не задан, берётся пресет пользователя.' }
+      responses:
+        '201':
+          description: Загрузка начата
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Upload' }
+        '200':
+          description: Повтор с тем же Idempotency-Key или дубль файла
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Upload' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413':
+          description: '`file_too_large` (больше max_upload_bytes) или `audio_too_long` (больше max_duration_seconds)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '415':
+          description: '`unsupported_media` — не audio/*'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/uploads/{upload_id}:
+    parameters:
+      - { name: upload_id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    get:
+      tags: [recordings]
+      summary: Состояние загрузки (докачка)
+      description: Свежие URL частей и номера частей, которые S3 уже принял.
+      operationId: getUpload
+      responses:
+        '200':
+          description: Загрузка
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Upload' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [recordings]
+      summary: Отменить загрузку
+      description: Принятые части удаляются из S3. Завершённую загрузку отменить нельзя (`409 upload_closed`).
+      operationId: abortUpload
+      responses:
+        '204': { description: Отменено }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`upload_closed`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/uploads/{upload_id}/complete:
+    parameters:
+      - { name: upload_id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    post:
+      tags: [recordings]
+      summary: Завершить загрузку
+      description: |
+        Сервер сам спрашивает у S3 принятые части, собирает файл и сверяет размер с заявленным.
+        Создаёт запись в статусе `queued` и ставит её в очередь распознавания. Повтор возвращает ту же запись.
+      operationId: completeUpload
+      responses:
+        '201':
+          description: Запись создана
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Upload' }
+        '200':
+          description: Уже завершена раньше
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Upload' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `upload_incomplete` — S3 принял не все части или размер не совпал (догрузить и повторить);
+            `upload_closed` — загрузка отменена или истекла.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   # ─────────────────────────────── recordings
   /api/v1/recordings:
     get:
@@ -360,53 +491,6 @@ paths:
                   next_cursor: { type: [string, 'null'] }
                   server_time: { type: string, format: date-time, description: 'Передать как updated_since в следующем опросе' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-    post:
-      tags: [recordings]
-      summary: Загрузить аудио
-      description: |
-        Тело — сырые байты файла (не multipart), как у `FileSystem.uploadAsync` с `BINARY_CONTENT`.
-
-        **Idempotency-Key обязателен.** Приложение генерирует UUID при создании записи
-        и повторяет загрузку с тем же ключом после обрыва сети (сценарий «записал на улице, отправилось позже»).
-        Повтор с тем же ключом возвращает ту же запись (`200`), а не создаёт дубль.
-        Дополнительно сервер ищет дубли по SHA-256 **в пределах пользователя**.
-      operationId: uploadRecording
-      parameters:
-        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
-        - { name: X-Filename, in: header, required: true, schema: { type: string }, description: 'encodeURIComponent(имя файла)' }
-        - { name: X-Recorded-At, in: header, schema: { type: string, format: date-time }, description: 'Когда записано на устройстве' }
-        - { name: X-Source, in: header, schema: { type: string, enum: [app_recording, import, share] } }
-        - { name: X-Model-Preset, in: header, schema: { type: string }, description: 'Пресет для разбора. Если не задан, берётся пресет пользователя по умолчанию.' }
-      requestBody:
-        required: true
-        content:
-          audio/*:
-            schema: { type: string, format: binary }
-          application/octet-stream:
-            schema: { type: string, format: binary }
-      responses:
-        '201':
-          description: Запись создана и поставлена в очередь
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/UploadResult' }
-        '200':
-          description: Дубль (тот же Idempotency-Key или тот же файл). Возвращена существующая запись.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/UploadResult' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '413':
-          description: '`file_too_large`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '415':
-          description: '`unsupported_media`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
 
   /api/v1/recordings/{recording_id}:
     parameters:
@@ -596,11 +680,15 @@ paths:
     get:
       tags: [recordings]
       summary: Исходный файл
+      description: |
+        Перенаправляет на подписанный URL в S3 (живёт 5 минут): файл идёт мимо `api`, с поддержкой Range.
+        В ответе S3 файл отдаётся как attachment с исходным именем.
       operationId: getOriginalAudio
       responses:
-        '200':
-          description: Исходник как attachment
-          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        '302':
+          description: Перенаправление на файл
+          headers:
+            Location: { schema: { type: string, format: uri } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
@@ -893,7 +981,6 @@ paths:
         '204': { description: Отключено }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/admin/registrations:
@@ -1208,12 +1295,30 @@ components:
             tasks: { type: array, items: { $ref: '#/components/schemas/Task' } }
             pending_model_preset: { type: [string, 'null'], description: 'Идёт переразбор этим пресетом' }
 
-    UploadResult:
+    Upload:
       type: object
-      required: [recording, duplicate]
+      required: [id, status, bytes, part_size, expires_at, duplicate]
       properties:
-        recording: { $ref: '#/components/schemas/RecordingSummary' }
-        duplicate: { type: boolean }
+        id: { $ref: '#/components/schemas/Id' }
+        status: { type: string, enum: [open, completed, aborted] }
+        bytes: { type: integer }
+        part_size: { type: integer, description: 'Все части этого размера, кроме последней' }
+        parts:
+          type: array
+          description: 'Только при status=open. URL живут до urls_expire_at.'
+          items: { $ref: '#/components/schemas/UploadPart' }
+        urls_expire_at: { type: [string, 'null'], format: date-time }
+        expires_at: { type: string, format: date-time, description: 'После этого незавершённая загрузка отменяется' }
+        duplicate: { type: boolean, description: 'Файл с тем же sha256 уже есть: загрузка не нужна' }
+        recording: { oneOf: [{ $ref: '#/components/schemas/RecordingSummary' }, { type: 'null' }], description: 'При status=completed' }
+
+    UploadPart:
+      type: object
+      required: [number, url, uploaded]
+      properties:
+        number: { type: integer, minimum: 1 }
+        url: { type: string, format: uri, description: 'PUT байтов части. Без заголовка Authorization.' }
+        uploaded: { type: boolean, description: 'S3 уже принял эту часть' }
 
     Segment:
       type: object

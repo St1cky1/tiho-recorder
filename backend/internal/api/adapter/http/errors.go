@@ -42,6 +42,13 @@ var domainErrors = []struct {
 	{domain.ErrNotFound, http.StatusNotFound, codeNotFound, "Не найдено."},
 	{domain.ErrAlreadyDecided, http.StatusConflict, "already_decided", "По заявке уже принято решение."},
 	{domain.ErrCannotModifySelf, http.StatusConflict, "cannot_modify_self", "Свои роль и статус менять нельзя."},
+	{domain.ErrInvalidState, http.StatusConflict, "invalid_state", "Действие недоступно в текущем состоянии записи."},
+	{domain.ErrNotInTrash, http.StatusConflict, "not_in_trash", "Удалить навсегда можно только запись из корзины."},
+	{domain.ErrUploadClosed, http.StatusConflict, "upload_closed", "Загрузка отменена, истекла или уже завершена."},
+	{domain.ErrUploadIncomplete, http.StatusConflict, "upload_incomplete", "Загружены не все части файла."},
+	{domain.ErrFileTooLarge, http.StatusRequestEntityTooLarge, "file_too_large", "Файл больше допустимого размера."},
+	{domain.ErrAudioTooLong, http.StatusRequestEntityTooLarge, "audio_too_long", "Запись длиннее допустимого."},
+	{domain.ErrUnsupportedMedia, http.StatusUnsupportedMediaType, "unsupported_media", "Можно загружать только аудио."},
 }
 
 // writeDomainError отвечает на ошибку сценария. Возвращает false, если ошибка не из домена
