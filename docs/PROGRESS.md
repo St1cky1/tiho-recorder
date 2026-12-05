@@ -5,8 +5,8 @@
 
 ## Сейчас
 
-**Шаг 6a (каркас приложения и вход) — готов, проверен на iOS-симуляторе против `make stack`, PR — ссылка ниже.**
-Ветка `feat/mobile` начата от `feat/stt`: PR #7 (шаг 5b) смержен в `feat/stt`, а не в `main` — 5b в `main` ещё нет.
+**Шаг 6a (каркас приложения и вход) — готов, проверен на iOS-симуляторе против `make stack`, [PR #8](https://github.com/St1cky1/tiho-recorder/pull/8).**
+PR #7 (шаг 5b) был смержен в `feat/stt`, а не в `main`; ветка `feat/mobile` начата от `feat/stt`, и PR #8 доносит до `main` и 5b.
 **Следующий шаг: 6b — запись и очередь отправки** (план ниже).
 
 ## План
@@ -19,7 +19,7 @@
 | 4 | Загрузка: presigned multipart в S3, записи, outbox → RabbitMQ | ✅ [PR #5](https://github.com/St1cky1/tiho-recorder/pull/5) |
 | 5a | `pipeline` + gRPC-сервис распознавания, копия для плеера, расшифровка, поиск | ✅ [PR #6](https://github.com/St1cky1/tiho-recorder/pull/6) |
 | 5b | Разбор (llama.cpp), задачи, напоминания, `reanalyze`, `export`, `listModels` | ✅ [PR #7](https://github.com/St1cky1/tiho-recorder/pull/7) |
-| 6a | Expo-каркас, тема мудборда, клиент API, онбординг, вход по коду, заявка, вкладки, меню | ✅ PR (см. ниже) |
+| 6a | Expo-каркас, тема мудборда, клиент API, онбординг, вход по коду, заявка, вкладки, меню | ✅ [PR #8](https://github.com/St1cky1/tiho-recorder/pull/8) |
 | 6b | Запись (expo-audio), очередь отправки с докачкой, загрузка файла | ⏭ следующий |
 | 6c | Главная (лента выжимок) и карточка записи: волна, плеер, расшифровка, разбор | |
 | 6d | Задачи и календарь, локальные напоминания; Android-эмулятор, сборки TestFlight и APK | |
@@ -41,7 +41,7 @@
 
 ## Сделано
 
-### Шаг 6a · 2026-12-05 · PR — ссылка будет добавлена
+### Шаг 6a · 2026-12-05 · [PR #8](https://github.com/St1cky1/tiho-recorder/pull/8)
 - **Каркас `mobile/`.** Expo SDK 58 (RN 0.88, React 19.3, TypeScript 6), expo-router (`src/app`), сборка для
   разработки (`npx expo run:ios`), `ios/`/`android/` генерируются. ESLint (`eslint-config-expo`) + Prettier, Jest
   (`jest-expo`, RNTL 14), `expo-doctor` — 20/20. CI `mobile.yml`: актуальность типов API, типы, линтер, тесты, doctor.
@@ -220,7 +220,6 @@
 
 ## Открытые вопросы и бэклог
 
-- **5b не в `main`**: PR #7 смержен в `feat/stt`. Нужен PR `feat/stt → main` (или 6a потянет 5b за собой).
 - **Bundle ID** `app.tiho.recorder` (iOS и Android) — заглушка; подтвердить до TestFlight и подписанного APK.
 - Android ещё не проверен: в Android SDK нет эмулятора и образа системы. Шрифт по весам (`fontWeight`) на Android —
   проверить первым. План — в 6d (или раньше, если поставить эмулятор).
