@@ -1,0 +1,50 @@
+# golangci-lint v2. Запуск: make lint (версия закреплена в tools/go.mod).
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - nolintlint
+    - revive
+    - sloglint
+    - unconvert
+  settings:
+    sloglint:
+      # Ключи логов в snake_case, без смешения key-value и slog.Attr в одном вызове.
+      no-mixed-args: true
+      key-naming-case: snake
+    revive:
+      rules:
+        - name: exported
+          arguments: [disableStutteringCheck]
+        - name: package-comments
+        - name: var-naming
+        - name: error-strings
+        - name: error-return
+        - name: unused-parameter
+        - name: context-as-argument
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    rules:
+      # В тестах допустимы упрощения, которые gosec считает рискованными.
+      - path: _test\.go
+        linters: [gosec, noctx]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/St1cky1/tiho-recorder

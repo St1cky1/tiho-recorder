@@ -1,0 +1,58 @@
+// Package config собирает настройки сервиса api из переменных окружения.
+package config
+
+import (
+	"fmt"
+	"log/slog"
+	"os"
+	"time"
+
+	"github.com/St1cky1/tiho-recorder/backend/internal/api/domain"
+	"github.com/St1cky1/tiho-recorder/backend/internal/platform/config"
+)
+
+// Config — настройки сервиса api. Полный список переменных — в deploy/.env.example.
+type Config struct {
+	HTTPAddr        string        // TIHO_HTTP_ADDR, адрес прослушивания
+	DatabaseURL     string        // TIHO_DATABASE_URL, обязательна; содержит пароль, не логируется
+	AllowedHosts    []string      // TIHO_ALLOWED_HOSTS, допустимые Host и Origin (имена без порта)
+	LogLevel        slog.Level    // TIHO_LOG_LEVEL: debug, info, warn, error
+	ShutdownTimeout time.Duration // TIHO_SHUTDOWN_TIMEOUT, сколько ждать незавершённые запросы при остановке
+	RequestTimeout  time.Duration // TIHO_REQUEST_TIMEOUT, срок обработки одного запроса
+	MaxBodyBytes    int64         // TIHO_MAX_BODY_BYTES, лимит тела запроса (аудио идёт мимо api, прямо в S3)
+
+	RegistrationMode   domain.RegistrationMode // TIHO_REGISTRATION_MODE: closed, approval
+	MaxUploadBytes     int64                   // TIHO_MAX_UPLOAD_BYTES, лимит размера записи
+	MaxDurationSeconds int64                   // TIHO_MAX_DURATION_SECONDS, лимит длительности записи
+}
+
+// Load читает настройки через getenv и возвращает все ошибки сразу.
+func Load(getenv func(string) string) (Config, error) {
+	env := config.NewEnv(getenv)
+	cfg := Config{
+		HTTPAddr:           env.String("TIHO_HTTP_ADDR", ":8080"),
+		DatabaseURL:        env.Required("TIHO_DATABASE_URL"),
+		AllowedHosts:       env.Hosts("TIHO_ALLOWED_HOSTS", "localhost,127.0.0.1"),
+		LogLevel:           env.LogLevel("TIHO_LOG_LEVEL", slog.LevelInfo),
+		ShutdownTimeout:    env.Duration("TIHO_SHUTDOWN_TIMEOUT", 15*time.Second),
+		RequestTimeout:     env.Duration("TIHO_REQUEST_TIMEOUT", 30*time.Second),
+		MaxBodyBytes:       env.PositiveInt("TIHO_MAX_BODY_BYTES", 1<<20),
+		RegistrationMode:   domain.RegistrationClosed,
+		MaxUploadBytes:     env.PositiveInt("TIHO_MAX_UPLOAD_BYTES", 100<<20),
+		MaxDurationSeconds: env.PositiveInt("TIHO_MAX_DURATION_SECONDS", 45*60),
+	}
+	if s := env.String("TIHO_REGISTRATION_MODE", ""); s != "" {
+		m, err := domain.ParseRegistrationMode(s)
+		if err != nil {
+			env.Fail("TIHO_REGISTRATION_MODE", err)
+		}
+		cfg.RegistrationMode = m
+	}
+	if err := env.Err(); err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
+	}
+	return cfg, nil
+}
+
+// FromEnv — Load для окружения процесса.
+func FromEnv() (Config, error) { return Load(os.Getenv) }

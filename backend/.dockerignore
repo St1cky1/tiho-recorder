@@ -1,0 +1,6 @@
+bin/
+tools/
+coverage.out
+**/*_test.go
+.golangci.yml
+Dockerfile

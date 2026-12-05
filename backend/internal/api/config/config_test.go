@@ -1,0 +1,94 @@
+package config
+
+import (
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/St1cky1/tiho-recorder/backend/internal/api/domain"
+)
+
+func env(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+func TestLoadDefaults(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"TIHO_DATABASE_URL": "postgres://example"}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.HTTPAddr != ":8080" {
+		t.Errorf("HTTPAddr = %q", cfg.HTTPAddr)
+	}
+	if got := strings.Join(cfg.AllowedHosts, ","); got != "localhost,127.0.0.1" {
+		t.Errorf("AllowedHosts = %q", got)
+	}
+	if cfg.LogLevel != slog.LevelInfo {
+		t.Errorf("LogLevel = %v", cfg.LogLevel)
+	}
+	if cfg.ShutdownTimeout != 15*time.Second || cfg.RequestTimeout != 30*time.Second {
+		t.Errorf("timeouts = %v, %v", cfg.ShutdownTimeout, cfg.RequestTimeout)
+	}
+	if cfg.RegistrationMode != domain.RegistrationClosed {
+		t.Errorf("RegistrationMode = %q", cfg.RegistrationMode)
+	}
+	if cfg.MaxUploadBytes != 104857600 || cfg.MaxDurationSeconds != 2700 || cfg.MaxBodyBytes != 1<<20 {
+		t.Errorf("limits = %d, %d, %d", cfg.MaxUploadBytes, cfg.MaxDurationSeconds, cfg.MaxBodyBytes)
+	}
+}
+
+func TestLoadOverrides(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		"TIHO_DATABASE_URL":         "postgres://example",
+		"TIHO_HTTP_ADDR":            "127.0.0.1:9000",
+		"TIHO_ALLOWED_HOSTS":        " Tiho.Example.com , 192.168.1.20,::1",
+		"TIHO_LOG_LEVEL":            "debug",
+		"TIHO_SHUTDOWN_TIMEOUT":     "3s",
+		"TIHO_REGISTRATION_MODE":    "approval",
+		"TIHO_MAX_DURATION_SECONDS": "600",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := strings.Join(cfg.AllowedHosts, ","); got != "tiho.example.com,192.168.1.20,::1" {
+		t.Errorf("AllowedHosts = %q", got)
+	}
+	if cfg.HTTPAddr != "127.0.0.1:9000" || cfg.LogLevel != slog.LevelDebug || cfg.ShutdownTimeout != 3*time.Second {
+		t.Errorf("cfg = %+v", cfg)
+	}
+	if cfg.RegistrationMode != domain.RegistrationApproval || cfg.MaxDurationSeconds != 600 {
+		t.Errorf("cfg = %+v", cfg)
+	}
+}
+
+func TestLoadReportsAllErrors(t *testing.T) {
+	_, err := Load(env(map[string]string{
+		"TIHO_ALLOWED_HOSTS":     "https://tiho.example.com",
+		"TIHO_LOG_LEVEL":         "loud",
+		"TIHO_SHUTDOWN_TIMEOUT":  "soon",
+		"TIHO_MAX_UPLOAD_BYTES":  "-1",
+		"TIHO_REGISTRATION_MODE": "open",
+	}))
+	if err == nil {
+		t.Fatal("want error")
+	}
+	for _, want := range []string{
+		"TIHO_DATABASE_URL", "TIHO_ALLOWED_HOSTS", "TIHO_LOG_LEVEL",
+		"TIHO_SHUTDOWN_TIMEOUT", "TIHO_MAX_UPLOAD_BYTES", "TIHO_REGISTRATION_MODE",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error does not mention %s: %v", want, err)
+		}
+	}
+}
+
+func TestLoadErrorDoesNotLeakDatabaseURL(t *testing.T) {
+	_, err := Load(env(map[string]string{
+		"TIHO_DATABASE_URL": "postgres://user:secret-password@db/tiho",
+		"TIHO_LOG_LEVEL":    "loud",
+	}))
+	if err == nil || strings.Contains(err.Error(), "secret-password") {
+		t.Fatalf("err = %v", err)
+	}
+}
