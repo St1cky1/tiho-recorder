@@ -1,0 +1,81 @@
+# Локальная инфраструктура «Тихо» для разработки.
+# Запуск: `make up` из корня репозитория. Все пароли ниже — только для локальной разработки;
+# переопределяются в deploy/.env (см. deploy/.env.example). На сервере используются свои секреты.
+name: tiho
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tiho}
+      POSTGRES_USER: ${POSTGRES_USER:-tiho}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tiho-dev}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Начиная с Postgres 18 данные лежат в подпапке версии, поэтому монтируется родительская папка.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4.4.1-management-alpine
+    # Постоянное имя узла: иначе после пересоздания контейнера RabbitMQ не узнает свои данные.
+    hostname: tiho-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-tiho}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-tiho-dev}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672" # веб-интерфейс
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  # S3-совместимое хранилище. В проде заменяется управляемым S3 в ЕС; код работает только с S3-API.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.56
+    command: >
+      server -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0
+      -s3 -s3.config=/etc/seaweedfs/s3.json
+      -master.volumeSizeLimitMB=1024 -volume.max=0
+    ports:
+      # S3 открыт в локальную сеть: телефон загружает файлы напрямую по presigned URL.
+      - "${S3_PORT:-8333}:8333"
+      - "127.0.0.1:${S3_FILER_UI_PORT:-8888}:8888" # просмотр файлов в браузере
+    volumes:
+      - seaweedfs-data:/data
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # Одноразово создаёт бакет для записей и завершается.
+  seaweedfs-init:
+    image: chrislusf/seaweedfs:4.56
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if echo "s3.bucket.list" | weed shell -master=seaweedfs:9333 | grep -qw "${S3_BUCKET:-tiho-recordings}"; then
+          echo "bucket ${S3_BUCKET:-tiho-recordings} exists"
+        else
+          echo "s3.bucket.create -name ${S3_BUCKET:-tiho-recordings}" | weed shell -master=seaweedfs:9333
+        fi
+    restart: "no"
+
+volumes:
+  postgres-data:
+  rabbitmq-data:
+  seaweedfs-data:

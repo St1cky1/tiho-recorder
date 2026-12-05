@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "tiho-dev",
+      "credentials": [
+        {
+          "accessKey": "tiho-dev-access-key",
+          "secretKey": "tiho-dev-secret-key-local-only"
+        }
+      ],
+      "actions": ["Read", "Write", "List", "Tagging", "Admin"]
+    }
+  ]
+}

@@ -1,20 +1,44 @@
-/.secrets/
-/.venv/
-/.models/
-/data/
-/logs/
-/.agent-memory/
-__pycache__/
+# OS и редакторы
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Секреты и локальные настройки
+.env
 *.local.*
-*.sqlite*
-/mobile/node_modules/
-/mobile/.expo/
-/mobile/dist*/
-/mobile/android/
-/mobile/ios/
-/mobile/build/
-/release/
+.secrets/
+*.pem
 *.keystore
 *.jks
 *.p12
 *.mobileprovision
+
+# Данные и журналы
+/data/
+/logs/
+*.sqlite*
+
+# Go
+/backend/bin/
+coverage.out
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Модели (скачиваются отдельно, в git не попадают)
+/models/
+*.gguf
+*.onnx
+*.safetensors
+
+# Node / Expo
+node_modules/
+.expo/
+dist/
+/mobile/android/
+/mobile/ios/
+
+/release/
