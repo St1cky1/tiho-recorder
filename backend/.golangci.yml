@@ -22,9 +22,9 @@ linters:
       no-mixed-args: true
       key-naming-case: snake
     revive:
+      # Без правила exported: doc-комментарий на каждой реализации порта — церемония,
+      # контракт описан в интерфейсе (usecase/ports.go). Пакеты комментируются обязательно.
       rules:
-        - name: exported
-          arguments: [disableStutteringCheck]
         - name: package-comments
         - name: var-naming
         - name: error-strings

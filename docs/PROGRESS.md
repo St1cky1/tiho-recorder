@@ -5,7 +5,7 @@
 
 ## Сейчас
 
-**Следующий шаг: 3 — авторизация.** Начинать с ветки от свежего `main` (после мерджа PR #3).
+**Следующий шаг: 4 — загрузка записей.** Начинать с ветки от свежего `main` (после мерджа PR шага 3).
 
 ## План
 
@@ -13,31 +13,49 @@
 | --- | --- | --- |
 | 1 | Структура монорепо, локальная инфраструктура, контракт v0.2.0, мудборд | ✅ [PR #1](https://github.com/St1cky1/tiho-recorder/pull/1) |
 | 2 | Скелет `api`: chi, конфиг, логи, health, миграции, интеграционные тесты, CI | ✅ [PR #3](https://github.com/St1cky1/tiho-recorder/pull/3) |
-| 3 | Авторизация: коды приглашения, сеансы, заявки, CLI админа | ⏭ следующий |
-| 4 | Загрузка: presigned multipart в S3, записи, outbox → RabbitMQ | |
+| 3 | Авторизация: коды приглашения, сеансы, заявки, CLI админа | ✅ PR шага 3 (`feat/auth`) |
+| 4 | Загрузка: presigned multipart в S3, записи, outbox → RabbitMQ | ⏭ следующий |
 | 5 | `pipeline` + gRPC-сервис распознавания + llama.cpp, задачи и напоминания | |
 | 6 | Мобильное приложение (Expo) по мудборду | |
 | 7 | Наблюдаемость, `notifier`, деплой по тегу на сервер в ЕС | |
 
-## Шаг 3 · что сделать
+## Шаг 4 · что сделать
 
-1. **Сначала контракт.** Пройтись по `auth/*`, `me`, `me/sessions`, `admin/users/*` в `contracts/openapi.yaml`:
-   поля, коды ошибок, лимиты. Правки — до кода.
-2. **Миграции** (uuidv7 из Postgres 18): `users` (display_name, role, status, timezone, locale,
-   default_model_preset), `login_codes` (хэш, срок, used_at), `sessions` (хэш токена, client, device_name, platform,
-   last_used_at, expires_at со скользящим продлением, revoked_at), `registrations`, `auth_attempts` (для лимита по IP).
-3. **Секреты в базе только хэшами.** Токен сеанса — 32 случайных байта, в базе SHA-256. Код из 8 цифр слабый,
-   поэтому HMAC-SHA256 с перцем из `TIHO_AUTH_PEPPER` + лимит 5 неверных попыток с IP за 5 минут (`429`).
-   Новый код гасит прежние неиспользованные коды пользователя.
-4. `domain` (User, Session, LoginCode, ошибки), `usecase/auth` с портами (репозитории, часы, генератор случайных
-   значений), `adapter/postgres` на sqlc (первые запросы → `make gen` начнёт генерировать sqlc).
-5. **HTTP:** middleware авторизации (Bearer для приложения, cookie `tiho_session` для админки), для cookie-запросов,
-   изменяющих данные, `Origin` обязателен. Роль admin для `/admin/*`. Добавить operationId в `oapi/config.yaml`.
-6. **CLI админа** `cmd/tiho`: создать пользователя, выдать код, список, отозвать доступ. Работает через те же usecase.
-7. **Тесты:** unit для usecase на фейках (сроки, повторное использование кода, отзыв, лимит), интеграционные для
-   репозиториев и полного входа: код → сеанс → `/me` → отзыв → `401 session_revoked`.
+1. **Сначала контракт.** Заменить `uploadRecording` (сырые байты) на presigned multipart:
+   `POST /uploads` (метаданные: имя, размер, тип, `recorded_at`, `source`) → `upload_id` и URL частей;
+   `POST /uploads/{id}/complete` (ETag частей) → запись в `queued`; `DELETE /uploads/{id}` — отмена.
+   Лимиты `max_upload_bytes` и `max_duration_seconds` проверяются при создании. Заодно уйдёт поломка генерации
+   `uploadRecording` в oapi-codegen. Пересмотреть ручки записей (`list`, `get`, `patch`, `trash`, `cancel`, `retry`).
+2. **Миграция:** `recordings` (владелец, статус, `version`, ключ в S3, размер, длительность, `recorded_at`, источник,
+   `deleted_at`), `uploads` (multipart в процессе), `outbox` (событие пишется в той же транзакции).
+3. **S3-адаптер** (aws-sdk-go-v2, path-style для SeaweedFS): presign частей, complete, abort, удаление объекта.
+   Бакет и ключи — из конфига; ключ объекта без имени файла пользователя (`users/{uid}/recordings/{rid}`).
+4. **Outbox-relay** в `api`: читает `outbox` (`FOR UPDATE SKIP LOCKED`), публикует в RabbitMQ (`stt.requested`)
+   с publisher confirms, помечает отправленным. Топология очередей (DLX, повторы) объявляется при старте.
+5. **Удаление** (GDPR): корзина → окончательное удаление стирает объект в S3 и все производные данные.
+   Незавершённые multipart-загрузки старше суток отменяются уборкой.
+6. `AdminUser.recordings_count` и `storage_bytes` — из таблицы записей (сейчас 0).
+7. **Тесты:** интеграционные с SeaweedFS (или MinIO-совместимым контейнером) и RabbitMQ на testcontainers:
+   загрузка частями → complete → событие в очереди; повтор complete идемпотентен; чужая загрузка — 404.
 
 ## Сделано
+
+### Шаг 3 · 2026-12-05 · PR `feat/auth`
+- Контракт 0.3.0 (только добавления): `400`/`404`/`409 cannot_modify_self` там, где их не хватало, атрибуты cookie,
+  лимит заявок, `AdminRegistration` вынесен в схемы (JSON не изменился).
+- Миграция `00002_auth`: `users`, `login_codes`, `sessions`, `registrations`, `auth_attempts`. Секреты только хэшами,
+  IP — только HMAC.
+- `domain` (пользователь, сеанс, код, заявка, ошибки и проверки полей), `usecase.Accounts` (вход, сеансы, заявки,
+  профиль, админские действия, уборка), `adapter/postgres` на sqlc, 18 операций контракта в HTTP.
+- Вход по коду: одноразовый, атомарный (гонка → один сеанс), новый код гасит старые, лимит 5 ошибок с IP за 5 минут
+  (`429` + `Retry-After`). Сеанс: скользящие 30 дней, `session_expired` / `session_revoked` различаются.
+- Админка: Bearer или cookie `tiho_session` (HttpOnly, SameSite=Strict, Secure из конфига); для cookie-изменений
+  обязателен `Origin`. Запрет по умолчанию: публичны только health, вход и заявки.
+- Заявки: `approval`-режим, опрос по `X-Poll-Secret`, токен выдаётся один раз при первом опросе после одобрения.
+- `api admin ...`: create-user, issue-code, list-users, block/unblock, revoke, registrations, approve/reject.
+  `make admin cmd="..."`, в контейнере `service admin ...`. Часовые пояса встроены в бинарник (`time/tzdata`).
+- Тесты: домен; сценарии на настоящем Postgres (база на тест из шаблона, ~30 мс); сквозные HTTP: Bearer, cookie
+  + Origin, 429, заявки, отсутствие кодов и токенов в логах. Проверено вживую в `make stack`.
 
 ### Шаг 2 · 2026-12-05 · [PR #3](https://github.com/St1cky1/tiho-recorder/pull/3)
 - `backend/`: Go-модуль, `cmd/api` (`serve`, `migrate up|down|status`, `healthcheck`), чистая архитектура
@@ -64,9 +82,14 @@
 
 ## Открытые вопросы и бэклог
 
+- Лимит попыток считается по адресу TCP-соединения. За обратным прокси (шаг 7) нужен список доверенных прокси
+  и `X-Forwarded-For` только от них — иначе все клиенты получат один адрес прокси.
+- Глобального потолка неверных кодов нет (распределённый перебор с многих IP). Для закрытой группы терпимо;
+  при открытии — добавить общий лимит и/или удлинить код.
+- Смена `TIHO_AUTH_PEPPER` гасит выданные, но не использованные коды (сеансы не трогает). Ротация — вручную.
 - oapi-codegen не генерирует `uploadRecording` (два сырых content-type → поле `Body` дважды). Уйдёт само на шаге 4,
   когда загрузка станет presigned multipart.
-- Лимиты попыток входа пока в Postgres (`auth_attempts`); Redis — если станет узким местом.
+- Лимиты попыток входа в Postgres (`auth_attempts`); Redis — если станет узким местом.
 
 - Контракт под шаг 4: заменить загрузку сырыми байтами на presigned multipart (`POST /uploads` → URL частей → `complete`).
 - Контракт: выгрузка своих данных (GDPR), ссылка задачи на момент записи (`segment_start`), напоминания (сущность и эндпоинты).

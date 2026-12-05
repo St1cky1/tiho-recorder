@@ -9,12 +9,14 @@ import (
 	"github.com/St1cky1/tiho-recorder/backend/internal/api/domain"
 )
 
+const pepper = "test-pepper-0123456789abcdef0123456789"
+
 func env(m map[string]string) func(string) string {
 	return func(k string) string { return m[k] }
 }
 
 func TestLoadDefaults(t *testing.T) {
-	cfg, err := Load(env(map[string]string{"TIHO_DATABASE_URL": "postgres://example"}))
+	cfg, err := Load(env(map[string]string{"TIHO_DATABASE_URL": "postgres://example", "TIHO_AUTH_PEPPER": pepper}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -36,11 +38,16 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.MaxUploadBytes != 104857600 || cfg.MaxDurationSeconds != 2700 || cfg.MaxBodyBytes != 1<<20 {
 		t.Errorf("limits = %d, %d, %d", cfg.MaxUploadBytes, cfg.MaxDurationSeconds, cfg.MaxBodyBytes)
 	}
+	if !cfg.CookieSecure || cfg.SessionTTL != 30*24*time.Hour || cfg.DefaultTimezone != "Europe/Berlin" ||
+		cfg.DefaultLocale != "ru" || strings.Join(cfg.ModelPresets, ",") != "fast,smart" {
+		t.Errorf("auth defaults = %+v", cfg)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
 	cfg, err := Load(env(map[string]string{
 		"TIHO_DATABASE_URL":         "postgres://example",
+		"TIHO_AUTH_PEPPER":          pepper,
 		"TIHO_HTTP_ADDR":            "127.0.0.1:9000",
 		"TIHO_ALLOWED_HOSTS":        " Tiho.Example.com , 192.168.1.20,::1",
 		"TIHO_LOG_LEVEL":            "debug",
@@ -69,6 +76,9 @@ func TestLoadReportsAllErrors(t *testing.T) {
 		"TIHO_SHUTDOWN_TIMEOUT":  "soon",
 		"TIHO_MAX_UPLOAD_BYTES":  "-1",
 		"TIHO_REGISTRATION_MODE": "open",
+		"TIHO_AUTH_PEPPER":       "short",
+		"TIHO_COOKIE_SECURE":     "maybe",
+		"TIHO_DEFAULT_TIMEZONE":  "Mars/Olympus",
 	}))
 	if err == nil {
 		t.Fatal("want error")
@@ -76,6 +86,7 @@ func TestLoadReportsAllErrors(t *testing.T) {
 	for _, want := range []string{
 		"TIHO_DATABASE_URL", "TIHO_ALLOWED_HOSTS", "TIHO_LOG_LEVEL",
 		"TIHO_SHUTDOWN_TIMEOUT", "TIHO_MAX_UPLOAD_BYTES", "TIHO_REGISTRATION_MODE",
+		"TIHO_AUTH_PEPPER", "TIHO_COOKIE_SECURE", "TIHO_DEFAULT_TIMEZONE",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %s: %v", want, err)
@@ -86,9 +97,10 @@ func TestLoadReportsAllErrors(t *testing.T) {
 func TestLoadErrorDoesNotLeakDatabaseURL(t *testing.T) {
 	_, err := Load(env(map[string]string{
 		"TIHO_DATABASE_URL": "postgres://user:secret-password@db/tiho",
+		"TIHO_AUTH_PEPPER":  "secret-pepper",
 		"TIHO_LOG_LEVEL":    "loud",
 	}))
-	if err == nil || strings.Contains(err.Error(), "secret-password") {
+	if err == nil || strings.Contains(err.Error(), "secret-password") || strings.Contains(err.Error(), "secret-pepper") {
 		t.Fatalf("err = %v", err)
 	}
 }

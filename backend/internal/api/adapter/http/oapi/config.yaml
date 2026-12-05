@@ -9,6 +9,24 @@ generate:
 output-options:
   include-operation-ids:
     - getHealth
+    - createSession
+    - deleteCurrentSession
+    - createRegistration
+    - getRegistration
+    - getMe
+    - patchMe
+    - listMySessions
+    - deleteMySession
+    - adminListUsers
+    - adminCreateUser
+    - adminPatchUser
+    - adminIssueCode
+    - adminRevokeUser
+    - adminListUserSessions
+    - adminDeleteSession
+    - adminListRegistrations
+    - adminApproveRegistration
+    - adminRejectRegistration
 output: oapi.gen.go
 compatibility:
   # Имена значений enum с префиксом типа: без этого Closed/Approval столкнутся с другими enum по мере роста.

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Тихо API
-  version: 0.2.1
+  version: 0.3.0
   description: |
     Публичный REST-контракт «Тихо»: мобильное приложение и веб-админка.
 
@@ -147,8 +147,10 @@ paths:
       summary: Обменять код входа на сеанс устройства
       description: |
         `client=native`: токен возвращается в теле, приложение хранит его в SecureStore.
-        `client=web`: тело без токена, сервер ставит HttpOnly SameSite=Strict cookie.
-        Лимит: 5 неверных попыток с IP за 5 минут, затем `429`.
+        `client=web`: тело без токена, сервер ставит cookie `tiho_session` (HttpOnly, SameSite=Strict, Path=/,
+        Secure на HTTPS); срок cookie продлевается вместе с сеансом.
+        Лимит: 5 неверных попыток с IP за 5 минут, затем `429` с `Retry-After`.
+        Если пользователь заблокирован, ответ `403 user_blocked`.
       security: []
       operationId: createSession
       requestBody:
@@ -185,6 +187,7 @@ paths:
     delete:
       tags: [auth]
       summary: Выйти на текущем устройстве
+      description: Сеанс отзывается; для `client=web` cookie также стирается.
       operationId: deleteCurrentSession
       responses:
         '204': { description: Сеанс удалён }
@@ -198,6 +201,7 @@ paths:
         Создаёт заявку. Приложение хранит `registration_id` и `poll_secret` и опрашивает
         `GET /auth/registrations/{id}`, пока админ не одобрит или не отклонит заявку.
         Открытой регистрации без одобрения нет: иначе любой, кто узнал адрес, расходует ваши вычисления.
+        Лимит: 3 заявки с IP в час, затем `429`.
       security: []
       operationId: createRegistration
       requestBody:
@@ -224,6 +228,7 @@ paths:
                   registration_id: { $ref: '#/components/schemas/Id' }
                   poll_secret: { type: string, description: 'Показывается один раз. Нужен для опроса.' }
                   status: { type: string, enum: [pending] }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403':
           description: '`registration_closed`'
           content:
@@ -238,6 +243,7 @@ paths:
       description: |
         При `approved` ответ один раз содержит `session` с токеном: приложение сразу входит в аккаунт.
         Повторный запрос после выдачи токена возвращает `approved` без токена.
+        Неизвестная заявка и неверный `X-Poll-Secret` одинаково дают `404`.
       security: []
       operationId: getRegistration
       parameters:
@@ -778,7 +784,9 @@ paths:
     patch:
       tags: [admin]
       summary: Переименовать, заблокировать, сменить роль
-      description: '`status=blocked` также отзывает все сеансы и коды.'
+      description: |
+        `status=blocked` также отзывает все сеансы и коды.
+        Свои `status` и `role` админ менять не может (`409 cannot_modify_self`): так нельзя остаться без админа.
       operationId: adminPatchUser
       requestBody:
         required: true
@@ -797,9 +805,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AdminUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`cannot_modify_self`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /api/v1/admin/users/{user_id}/codes:
     parameters:
@@ -822,6 +836,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/IssuedCode' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -879,6 +894,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /api/v1/admin/registrations:
     get:
@@ -896,19 +912,7 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items:
-                    type: array
-                    items:
-                      type: object
-                      required: [id, display_name, status, created_at]
-                      properties:
-                        id: { $ref: '#/components/schemas/Id' }
-                        display_name: { type: string }
-                        device_name: { type: [string, 'null'] }
-                        platform: { type: [string, 'null'] }
-                        note: { type: [string, 'null'] }
-                        status: { type: string, enum: [pending, approved, rejected] }
-                        created_at: { type: string, format: date-time }
+                  items: { type: array, items: { $ref: '#/components/schemas/AdminRegistration' } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -916,7 +920,7 @@ paths:
     post:
       tags: [admin]
       summary: Одобрить заявку
-      description: 'Создаёт пользователя и сеанс; приложение получит токен при следующем опросе.'
+      description: 'Создаёт пользователя. Сеанс и токен приложение получит при следующем опросе заявки.'
       operationId: adminApproveRegistration
       parameters:
         - { name: registration_id, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
@@ -1128,6 +1132,18 @@ components:
         storage_bytes: { type: integer }
         active_sessions: { type: integer }
         pending_code_expires_at: { type: [string, 'null'], format: date-time, description: 'Есть ли выданный, но не использованный код' }
+
+    AdminRegistration:
+      type: object
+      required: [id, display_name, status, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        display_name: { type: string }
+        device_name: { type: [string, 'null'] }
+        platform: { type: [string, 'null'] }
+        note: { type: [string, 'null'] }
+        status: { type: string, enum: [pending, approved, rejected] }
+        created_at: { type: string, format: date-time }
 
     ModelPreset:
       type: object
