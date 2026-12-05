@@ -40,7 +40,7 @@ RabbitMQ ─ stt.requested ──────▶ pipeline (Go) ─gRPC─▶ stt
 contracts/openapi.yaml   публичный REST-контракт (мобильное приложение и админка)
 deploy/                  Docker Compose и конфиги инфраструктуры
 docs/                    документы и дизайн
-backend/                 Go-сервисы                      (шаг 2)
+backend/                 Go-сервисы: api (шаг 2), pipeline, notifier
 proto/                   gRPC-контракты                  (шаг 5)
 ml/stt/                  сервис распознавания на Python   (шаг 5)
 mobile/                  Expo-приложение                 (шаг 6)
@@ -63,6 +63,23 @@ make help    # все команды
 | S3 | http://localhost:8333, бакет `tiho-recordings` |
 | Файлы S3 в браузере | http://localhost:8888 |
 | Postgres | `postgres://tiho:tiho-dev@localhost:5432/tiho` |
+| api | http://localhost:8080/api/v1/health |
+
+### Сервис api
+
+```sh
+make run         # api нативно: миграции + сервер на :8080 (нужен make up)
+make stack       # то же в контейнерах: сборка образа, миграции, api с healthcheck
+make test        # unit + интеграционные тесты (настоящий Postgres в Docker через testcontainers)
+make test-unit   # только unit, без Docker
+make lint        # go vet + golangci-lint
+make gen         # код из contracts/openapi.yaml (oapi-codegen) и SQL (sqlc)
+make migrate cmd=status
+```
+
+Настройки — переменные окружения `TIHO_*` (см. `deploy/.env.example` и `backend/internal/api/config`).
+Чтобы телефон в той же Wi-Fi-сети достучался до api, добавь LAN-адрес Mac в `TIHO_ALLOWED_HOSTS`.
+Инструменты (oapi-codegen, sqlc, golangci-lint) закреплены в `backend/tools/go.mod` и ставятся сами при первом вызове.
 
 Все пароли в репозитории — только для локальной разработки. Переопределить: `cp deploy/.env.example deploy/.env`.
 

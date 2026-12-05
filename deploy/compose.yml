@@ -75,6 +75,47 @@ services:
         fi
     restart: "no"
 
+  # ─── Сервисы «Тихо». Запуск: `make stack` (инфраструктура + api в контейнерах).
+  # Для разработки удобнее `make up` + `make run` (api нативно, без пересборки образа).
+
+  # Одноразово применяет миграции и завершается; api стартует только после успеха.
+  api-migrate:
+    build: &api-build
+      context: ../backend
+      args:
+        SERVICE: api
+    image: tiho-api:dev
+    command: ["migrate", "up"]
+    environment: &api-env
+      TIHO_DATABASE_URL: postgres://${POSTGRES_USER:-tiho}:${POSTGRES_PASSWORD:-tiho-dev}@postgres:5432/${POSTGRES_DB:-tiho}?sslmode=disable
+      # Добавь LAN-адрес Mac (например, 192.168.1.20), чтобы телефон в той же сети мог подключиться.
+      TIHO_ALLOWED_HOSTS: ${TIHO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      TIHO_LOG_LEVEL: ${TIHO_LOG_LEVEL:-info}
+      TIHO_REGISTRATION_MODE: ${TIHO_REGISTRATION_MODE:-closed}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: *api-build
+    image: tiho-api:dev
+    environment: *api-env
+    ports:
+      # Открыт в локальную сеть: телефон ходит к api по LAN-адресу Mac.
+      - "${API_PORT:-8080}:8080"
+    depends_on:
+      api-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/service", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    stop_grace_period: 20s
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   rabbitmq-data:

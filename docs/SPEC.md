@@ -67,7 +67,7 @@ RabbitMQ ─ stt.requested ──────▶ pipeline (Go) ─gRPC─▶ stt
 | `api` без состояния в памяти | Коды, попытки входа, сеансы — в базе (позже Redis для лимитов). Условие горизонтального масштабирования. |
 
 **Позже, по мере надобности:** Redis/Valkey (лимиты, блокировки), Traefik, OpenTelemetry → Prometheus/Loki/Tempo/Grafana,
-testcontainers-go (с шага 2), k3s + KEDA (автомасштабирование по длине очереди), распознавание на устройстве.
+k3s + KEDA (автомасштабирование по длине очереди), распознавание на устройстве.
 
 ## Структура репозитория
 
@@ -76,9 +76,13 @@ contracts/openapi.yaml   публичный REST-контракт (источн�
 deploy/                  Docker Compose, конфиги инфраструктуры
 docs/                    SPEC, PROGRESS, дизайн
 backend/                 один Go-модуль github.com/St1cky1/tiho-recorder/backend
-  cmd/{api,pipeline,notifier,tiho}
-  internal/<service>/{domain,usecase,adapter/...}
-  migrations/
+  cmd/{api,pipeline,notifier,tiho}       main: только связывание; api serve | migrate | healthcheck
+  internal/<service>/{domain,usecase,adapter/...}, internal/<service>/config
+  internal/<service>/adapter/http/oapi   сгенерировано из contracts/openapi.yaml (make gen)
+  internal/platform/                     общее: разбор env, логгер, пул Postgres, миграции
+  migrations/                            SQL goose, встроены в бинарник; схема для sqlc
+  tools/go.mod                           закреплённые версии oapi-codegen, sqlc, golangci-lint (go tool)
+  Dockerfile                             один на все сервисы: --build-arg SERVICE=api
 proto/stt/v1/            gRPC-контракт распознавания
 ml/stt/                  Python gRPC-сервис распознавания
 mobile/                  Expo / React Native, TypeScript
@@ -119,3 +123,5 @@ mobile/                  Expo / React Native, TypeScript
 | 2026-12-05 | Цель — Европа (GDPR). Сервисы `api`/`pipeline`/`notifier` на Go + chi, чистая архитектура, RabbitMQ, gRPC только внутри, REST для мобильного. |
 | 2026-12-05 | Код приглашения — 8 цифр; у пользователя `timezone` и `locale`. HTTP-API воркера удалён из контракта. |
 | 2026-12-05 | SeaweedFS вместо MinIO локально. Мудборд принят, шрифт Manrope. |
+| 2026-12-05 | oapi-codegen (strict server под chi) с шага 2: генерируются только реализованные операции (`include-operation-ids`), контракт 3.1 читается. Инструменты закреплены в `backend/tools/go.mod` и вызываются через `go tool`, одинаково локально и в CI. |
+| 2026-12-05 | `GET /api/v1/health` не трогает базу (жив ли процесс); готовность с проверкой Postgres — служебный `/readyz` вне контракта, его использует Docker healthcheck. Миграции — отдельный одноразовый контейнер перед api. Образ — distroless static, nonroot. |
