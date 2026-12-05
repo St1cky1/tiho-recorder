@@ -1,26 +1,23 @@
 openapi: 3.1.0
 info:
   title: Тихо API
-  version: 0.1.0
+  version: 0.2.0
   description: |
-    Общий контракт «Тихо». Источник правды для трёх сторон:
+    Публичный REST-контракт «Тихо»: мобильное приложение и веб-админка.
 
     | Кто | Префикс | Авторизация |
     | --- | --- | --- |
     | Мобильное приложение (Expo) | `/api/v1` | `Authorization: Bearer <session token>` |
     | Веб-админка | `/api/v1`, `/api/v1/admin` | HttpOnly cookie `tiho_session` + проверка `Origin` |
-    | Воркер обработки (Python) | `/worker/v1` | `Authorization: Bearer <worker token>` |
 
-    Сервер (Go) владеет базой, статусами записей и очередью. Воркер не ходит в базу:
-    он забирает задачу, обрабатывает её и возвращает результат через этот API.
+    Сервис `api` (Go) — единственный владелец базы и статусов записей. Внутренние контракты
+    в этот файл не входят: события конвейера идут через RabbitMQ, распознавание речи —
+    через gRPC (`proto/stt/v1`).
 
     ## Развёртывание
 
-    Одна и та же сборка (Docker Compose: API + Postgres + воркер) работает
-    локально для разработки и на VPS. Отличаются только адрес и TLS:
-    локально `http://<LAN-IP>:8080`, на хостинге `https://<домен>` за Caddy.
-    Воркер может работать на том же VPS или на другой машине: он сам
-    подключается к API исходящим HTTPS, входящие порты ему не нужны.
+    Одни и те же контейнеры (Docker Compose) работают локально и на сервере.
+    Отличаются только адрес и TLS: локально `http://<LAN-IP>:8080`, на хостинге `https://<домен>`.
 
     ## Доступ пользователей
 
@@ -44,8 +41,8 @@ info:
     ready ─▶ analyzing (/reanalyze с другой моделью; старый разбор виден до готовности нового)
     ```
 
-    `version` записи увеличивается при каждой отмене, повторе и переразборе. Результат воркера
-    со старой версией отклоняется (`409 job_stale`).
+    `version` записи увеличивается при каждой отмене, повторе и переразборе. Результат обработки
+    со старой версией сервер отбрасывает.
 
     ## Задачи
 
@@ -57,7 +54,7 @@ info:
     ## Модели и переключение
 
     Админ настраивает **пресеты моделей** в конфиге сервера (`fast`, `smart` и т. п.).
-    Каждый пресет — это конкретная модель на стороне воркера плюс цепочка запасных.
+    Каждый пресет — это конкретная модель на стороне сервиса разбора плюс цепочка запасных.
     Пользователь выбирает пресет по умолчанию (`PATCH /me`) или переразбирает запись другим (`/reanalyze`).
     Если модель не ответила или вернула невалидный JSON, сервер повторяет задачу
     со следующей моделью цепочки. В разборе указывается модель, которая его сделала.
@@ -81,7 +78,7 @@ info:
     - Внутри `v1` изменения только добавляющие: новые необязательные поля, новые эндпоинты, новые значения enum,
       о которых клиенты предупреждены. Клиенты игнорируют неизвестные поля.
     - Удаление или переименование полей и смена смысла — только в `v2`. Установленные у тестеров
-      версии приложения и уже развёрнутые воркеры должны продолжать работать после деплоя сервера.
+      версии приложения должны продолжать работать после деплоя сервера.
 
     ## Приватность
 
@@ -91,7 +88,7 @@ info:
 servers:
   - url: http://localhost:8080
     description: Локальная разработка
-  - url: https://tiho.example.ru
+  - url: https://tiho.example.com
     description: VPS (пример)
 
 tags:
@@ -105,8 +102,6 @@ tags:
   - name: models
   - name: admin
     description: Только для role=admin. Метаданные, без содержимого записей.
-  - name: worker
-    description: Для воркера обработки (Python). Отдельные токены, не пользовательские.
 
 security:
   - bearerAuth: []
@@ -158,7 +153,7 @@ paths:
               type: object
               required: [code, client]
               properties:
-                code: { type: string, description: 'Формат XXXX-XXXX (Crockford base32); пробелы и дефисы игнорируются.', example: 'K7QM-2XRA' }
+                code: { type: string, pattern: '^[0-9 ]{8,9}$', description: '8 цифр; пробел между группами игнорируется.', example: '4821 0937' }
                 client: { type: string, enum: [native, web] }
                 device_name: { type: string, maxLength: 80, example: 'iPhone Маши' }
                 platform: { type: string, enum: [ios, android, web] }
@@ -282,6 +277,8 @@ paths:
               properties:
                 display_name: { type: string, minLength: 1, maxLength: 80 }
                 default_model_preset: { type: string, description: 'id из GET /models' }
+                timezone: { type: string, example: Europe/Berlin }
+                locale: { type: string, example: ru }
       responses:
         '200':
           description: Обновлено
@@ -566,7 +563,7 @@ paths:
     get:
       tags: [recordings]
       summary: Аудио для воспроизведения (AAC в M4A, поддерживает Range)
-      description: Нормализованная копия, которую готовит воркер. Воспроизводится на iOS и Android, включая исходники в OGG/Opus.
+      description: Нормализованная копия, которую готовит конвейер обработки. Воспроизводится на iOS и Android, включая исходники в OGG/Opus.
       operationId: getPlaybackAudio
       parameters:
         - { name: Range, in: header, schema: { type: string, example: 'bytes=0-' } }
@@ -706,7 +703,7 @@ paths:
     get:
       tags: [models]
       summary: Доступные пресеты моделей
-      description: '`available=false`, если сейчас нет живого воркера с этой моделью. Записи с таким пресетом ждут в очереди.'
+      description: '`available=false`, если сейчас нет обработчика с этой моделью. Записи с таким пресетом ждут в очереди.'
       operationId: listModels
       responses:
         '200':
@@ -961,12 +958,12 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
-  /api/v1/admin/workers:
+  /api/v1/admin/pipeline:
     get:
       tags: [admin]
-      summary: Воркеры и очередь
-      description: Видно, жив ли домашний воркер и сколько записей ждёт.
-      operationId: adminListWorkers
+      summary: Состояние конвейера обработки
+      description: Глубина очередей и число обработчиков по этапам. Без содержимого записей.
+      operationId: adminGetPipeline
       responses:
         '200':
           description: Состояние
@@ -974,208 +971,21 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [workers, queue]
+                required: [stages]
                 properties:
-                  workers:
+                  stages:
                     type: array
                     items:
                       type: object
-                      required: [id, name, online, last_seen_at, stages, models]
+                      required: [stage, waiting, consumers]
                       properties:
-                        id: { $ref: '#/components/schemas/Id' }
-                        name: { type: string }
-                        online: { type: boolean }
-                        last_seen_at: { type: [string, 'null'], format: date-time }
-                        stages: { type: array, items: { $ref: '#/components/schemas/JobType' } }
-                        models: { type: array, items: { type: string } }
-                        current_job_id: { type: [string, 'null'] }
-                  queue:
-                    type: object
-                    required: [transcribe, analyze]
-                    properties:
-                      transcribe: { type: integer }
-                      analyze: { type: integer }
-                      oldest_waiting_since: { type: [string, 'null'], format: date-time }
+                        stage: { type: string, enum: [stt, analysis, notify] }
+                        waiting: { type: integer }
+                        consumers: { type: integer }
+                        oldest_waiting_since: { type: [string, 'null'], format: date-time }
+                        failed_last_24h: { type: integer }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-
-  # ─────────────────────────────── worker
-  /worker/v1/jobs/claim:
-    post:
-      tags: [worker]
-      summary: Взять задачу (long polling)
-      description: |
-        Воркер сообщает, что умеет, и ждёт до `wait_seconds`. Сервер выдаёт подходящую задачу
-        с арендой (`lease_expires_at`). Пока работает, воркер продлевает аренду через `/heartbeat`.
-        Если аренда истекла, задача возвращается в очередь и может уйти другому воркеру.
-        Цикл воркера: `claim → (heartbeat…) → [audio] → [playback] → complete | fail`.
-      security: [{ workerAuth: [] }]
-      operationId: claimJob
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [stages]
-              properties:
-                stages: { type: array, minItems: 1, items: { $ref: '#/components/schemas/JobType' } }
-                models:
-                  type: array
-                  items: { type: string }
-                  description: 'Модели, доступные этому воркеру (имена, как в конфиге пресетов). Нужно для стадии analyze.'
-                wait_seconds: { type: integer, minimum: 0, maximum: 30, default: 25 }
-                worker_version: { type: string }
-      responses:
-        '200':
-          description: Задача выдана
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Job' }
-        '204': { description: Задач нет, повторить запрос }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-
-  /worker/v1/jobs/{job_id}/heartbeat:
-    parameters:
-      - $ref: '#/components/parameters/JobId'
-    post:
-      tags: [worker]
-      summary: Продлить аренду, сообщить прогресс
-      description: |
-        Вызывать каждые ~30 с. `409` означает, что задачу нужно бросить немедленно
-        (пользователь отменил, запись в корзине, аренда потеряна) и ничего не отправлять.
-      security: [{ workerAuth: [] }]
-      operationId: heartbeatJob
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                progress: { type: number, minimum: 0, maximum: 1 }
-      responses:
-        '200':
-          description: Аренда продлена
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [lease_expires_at]
-                properties:
-                  lease_expires_at: { type: string, format: date-time }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '409': { $ref: '#/components/responses/JobGone' }
-
-  /worker/v1/jobs/{job_id}/audio:
-    parameters:
-      - $ref: '#/components/parameters/JobId'
-    get:
-      tags: [worker]
-      summary: Скачать исходное аудио (для transcribe)
-      security: [{ workerAuth: [] }]
-      operationId: getJobAudio
-      parameters:
-        - { name: Range, in: header, schema: { type: string } }
-      responses:
-        '200':
-          description: Исходник
-          headers:
-            X-Content-SHA256: { schema: { type: string }, description: 'Для проверки целостности' }
-          content: { application/octet-stream: { schema: { type: string, format: binary } } }
-        '206':
-          description: Часть файла
-          content: { application/octet-stream: { schema: { type: string, format: binary } } }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '409': { $ref: '#/components/responses/JobGone' }
-
-  /worker/v1/jobs/{job_id}/playback:
-    parameters:
-      - $ref: '#/components/parameters/JobId'
-    put:
-      tags: [worker]
-      summary: Загрузить аудио для воспроизведения (для transcribe, до complete)
-      description: 'AAC в M4A, моно, ~48–64 кбит/с. Повторный PUT заменяет файл.'
-      security: [{ workerAuth: [] }]
-      operationId: putJobPlayback
-      requestBody:
-        required: true
-        content:
-          audio/mp4:
-            schema: { type: string, format: binary }
-      responses:
-        '204': { description: Принято }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '409': { $ref: '#/components/responses/JobGone' }
-        '413': { description: Слишком большой файл }
-
-  /worker/v1/jobs/{job_id}/complete:
-    parameters:
-      - $ref: '#/components/parameters/JobId'
-    post:
-      tags: [worker]
-      summary: Сдать результат
-      description: |
-        Идемпотентно: повтор того же `complete` после обрыва сети возвращает `200`.
-        Для `transcribe` сервер сам ставит следующую задачу `analyze`.
-        Результат `analyze` сервер валидирует по `AnalysisResult`. Невалидный результат даёт `422`;
-        воркеру в этом случае следует вызвать `/fail` с `invalid_output`.
-      security: [{ workerAuth: [] }]
-      operationId: completeJob
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              oneOf:
-                - $ref: '#/components/schemas/TranscribeComplete'
-                - $ref: '#/components/schemas/AnalyzeComplete'
-              discriminator:
-                propertyName: type
-                mapping:
-                  transcribe: '#/components/schemas/TranscribeComplete'
-                  analyze: '#/components/schemas/AnalyzeComplete'
-      responses:
-        '200': { description: Принято }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '409': { $ref: '#/components/responses/JobGone' }
-        '422':
-          description: '`invalid_result` — не прошло валидацию; в message указано поле, без содержимого'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-
-  /worker/v1/jobs/{job_id}/fail:
-    parameters:
-      - $ref: '#/components/parameters/JobId'
-    post:
-      tags: [worker]
-      summary: Сообщить об ошибке
-      description: |
-        Повторы решает сервер, не воркер:
-        - `model_timeout`, `model_unavailable`, `invalid_output`: повтор со следующей моделью цепочки пресета (до 3 попыток).
-        - `internal`: повтор той же задачи с backoff (до 3 попыток).
-        - `audio_unreadable`, `audio_too_long`, `no_speech`: окончательная ошибка, запись переходит в `error`.
-      security: [{ workerAuth: [] }]
-      operationId: failJob
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [code]
-              properties:
-                code:
-                  type: string
-                  enum: [audio_unreadable, audio_too_long, no_speech, model_unavailable, model_timeout, invalid_output, internal]
-                detail:
-                  type: string
-                  maxLength: 500
-                  description: 'Техническая причина без содержимого записи (для админа)'
-      responses:
-        '200': { description: Принято }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '409': { $ref: '#/components/responses/JobGone' }
 
 components:
   securitySchemes:
@@ -1188,19 +998,10 @@ components:
       in: cookie
       name: tiho_session
       description: 'Веб-админка. Изменяющие запросы обязаны иметь `Origin`, совпадающий с адресом сервера.'
-    workerAuth:
-      type: http
-      scheme: bearer
-      description: 'Токен воркера, создаётся командой на сервере: `tiho worker create --name home-gpu`.'
 
   parameters:
     RecordingId:
       name: recording_id
-      in: path
-      required: true
-      schema: { $ref: '#/components/schemas/Id' }
-    JobId:
-      name: job_id
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
@@ -1221,8 +1022,8 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     Unauthorized:
       description: |
-        `unauthenticated` | `session_expired` | `session_revoked` | `worker_token_invalid`.
-        Приложение удаляет токен и показывает экран ввода кода. Воркер останавливается и сообщает об ошибке конфигурации.
+        `unauthenticated` | `session_expired` | `session_revoked`.
+        Приложение удаляет токен и показывает экран ввода кода.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -1245,13 +1046,6 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     InvalidState:
       description: '`invalid_state` — действие недоступно в текущем статусе записи'
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/Error' }
-    JobGone:
-      description: |
-        `job_canceled` | `job_stale` | `lease_lost`. Воркер прекращает работу над задачей
-        и ничего по ней больше не отправляет.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -1283,10 +1077,12 @@ components:
 
     Me:
       type: object
-      required: [id, display_name, role, default_model_preset, categories]
+      required: [id, display_name, role, default_model_preset, categories, timezone, locale]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         display_name: { type: string }
+        timezone: { type: string, example: Europe/Berlin, description: 'IANA. Нужна, чтобы превращать «в пятницу» из записи в дату напоминания.' }
+        locale: { type: string, example: ru, description: 'Язык интерфейса и разбора' }
         role: { type: string, enum: [user, admin] }
         default_model_preset: { type: string }
         categories:
@@ -1309,7 +1105,7 @@ components:
       type: object
       required: [code, expires_at]
       properties:
-        code: { type: string, example: 'K7QM-2XRA' }
+        code: { type: string, example: '4821 0937' }
         expires_at: { type: string, format: date-time }
 
     AdminUser:
@@ -1439,94 +1235,3 @@ components:
         edited: { type: boolean }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
-
-    # ───────── worker side
-
-    JobType:
-      type: string
-      enum: [transcribe, analyze]
-
-    Job:
-      type: object
-      required: [id, type, recording_id, recording_version, attempt, lease_expires_at]
-      properties:
-        id: { $ref: '#/components/schemas/Id' }
-        type: { $ref: '#/components/schemas/JobType' }
-        recording_id: { $ref: '#/components/schemas/Id' }
-        recording_version: { type: integer }
-        attempt: { type: integer, minimum: 1 }
-        lease_expires_at: { type: string, format: date-time }
-        transcribe:
-          type: object
-          description: Только для type=transcribe
-          properties:
-            filename: { type: string }
-            content_type: { type: string }
-            bytes: { type: integer }
-            sha256: { type: string }
-            language_hint: { type: string, example: ru }
-            max_duration_seconds: { type: integer, example: 2700 }
-        analyze:
-          type: object
-          description: Только для type=analyze. Расшифровка передаётся прямо в задаче, это недоверенные данные.
-          required: [model, untrusted_transcript, categories, output_schema_version]
-          properties:
-            model: { type: string, description: 'Какую модель вызвать на этой попытке', example: 'qwen3:30b-a3b' }
-            model_preset: { type: string, example: smart }
-            untrusted_transcript: { type: string }
-            segments: { type: array, items: { $ref: '#/components/schemas/Segment' } }
-            language: { type: string }
-            duration_seconds: { type: number }
-            recorded_at: { type: [string, 'null'], format: date-time }
-            categories: { type: array, items: { type: string } }
-            output_schema_version: { type: integer, example: 1 }
-
-    TranscribeComplete:
-      type: object
-      required: [type, text, language, duration_seconds, segments, peaks]
-      properties:
-        type: { type: string, const: transcribe }
-        text: { type: string, maxLength: 250000 }
-        language: { type: string }
-        duration_seconds: { type: number }
-        segments: { type: array, items: { $ref: '#/components/schemas/Segment' } }
-        peaks: { type: array, maxItems: 80, items: { type: number, minimum: 0, maximum: 1 } }
-        engine: { type: string, example: 'gigaam-v2' }
-
-    AnalyzeComplete:
-      type: object
-      required: [type, model, result]
-      properties:
-        type: { type: string, const: analyze }
-        model: { type: string, description: 'Модель, которая реально ответила' }
-        duration_ms: { type: integer }
-        prompt_tokens: { type: integer }
-        completion_tokens: { type: integer }
-        result: { $ref: '#/components/schemas/AnalysisResult' }
-
-    AnalysisResult:
-      description: |
-        Ровно то, что должна вернуть LLM. Воркер передаёт эту схему модели как JSON Schema
-        для structured output (Ollama `format`, llama.cpp `json_schema`), а сервер валидирует ответ повторно.
-        `category` должна быть из `job.analyze.categories`.
-      type: object
-      additionalProperties: false
-      required: [title, category, summary, key_points, ideas, tasks, uncertainties]
-      properties:
-        title: { type: string, minLength: 1, maxLength: 180 }
-        category: { type: string }
-        summary: { type: string, minLength: 1, maxLength: 12000, description: '3–5 предложений' }
-        key_points: { type: array, maxItems: 50, items: { type: string, maxLength: 4000 } }
-        ideas: { type: array, maxItems: 50, items: { type: string, maxLength: 4000 } }
-        uncertainties: { type: array, maxItems: 50, items: { type: string, maxLength: 4000 } }
-        tasks:
-          type: array
-          maxItems: 50
-          items:
-            type: object
-            additionalProperties: false
-            required: [text, evidence, due_hint]
-            properties:
-              text: { type: string, minLength: 1, maxLength: 4000 }
-              evidence: { type: string, maxLength: 4000 }
-              due_hint: { type: string, maxLength: 4000 }
