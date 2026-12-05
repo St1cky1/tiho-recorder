@@ -75,7 +75,11 @@ make test-unit   # только unit, без Docker
 make lint        # go vet + golangci-lint
 make gen         # код из contracts/openapi.yaml (oapi-codegen) и SQL (sqlc)
 make migrate cmd=status
+make admin cmd="create-user -name Админ -role admin"   # первый админ: печатает код входа
 ```
+
+Вход: приложение (или `curl`) меняет код на сеанс через `POST /api/v1/auth/sessions`.
+Остальные команды админа — `make admin`; в контейнере — `docker compose -f deploy/compose.yml exec api service admin ...`.
 
 Настройки — переменные окружения `TIHO_*` (см. `deploy/.env.example` и `backend/internal/api/config`).
 Чтобы телефон в той же Wi-Fi-сети достучался до api, добавь LAN-адрес Mac в `TIHO_ALLOWED_HOSTS`.

@@ -92,6 +92,10 @@ services:
       TIHO_ALLOWED_HOSTS: ${TIHO_ALLOWED_HOSTS:-localhost,127.0.0.1}
       TIHO_LOG_LEVEL: ${TIHO_LOG_LEVEL:-info}
       TIHO_REGISTRATION_MODE: ${TIHO_REGISTRATION_MODE:-closed}
+      # Перец для HMAC кодов входа: только для локальной разработки. На сервере — свой секрет.
+      TIHO_AUTH_PEPPER: ${TIHO_AUTH_PEPPER:-local-dev-pepper-not-a-secret-0123456789}
+      # Локально api работает по HTTP: без этого браузер не сохранит cookie админки.
+      TIHO_COOKIE_SECURE: ${TIHO_COOKIE_SECURE:-false}
     depends_on:
       postgres:
         condition: service_healthy

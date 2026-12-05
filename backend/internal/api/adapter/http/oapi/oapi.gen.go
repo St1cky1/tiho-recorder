@@ -6,13 +6,286 @@ package oapi
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for AdminRegistrationStatus.
+const (
+	AdminRegistrationStatusApproved AdminRegistrationStatus = "approved"
+	AdminRegistrationStatusPending  AdminRegistrationStatus = "pending"
+	AdminRegistrationStatusRejected AdminRegistrationStatus = "rejected"
+)
+
+// Valid indicates whether the value is a known member of the AdminRegistrationStatus enum.
+func (e AdminRegistrationStatus) Valid() bool {
+	switch e {
+	case AdminRegistrationStatusApproved:
+		return true
+	case AdminRegistrationStatusPending:
+		return true
+	case AdminRegistrationStatusRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdminUserRole.
+const (
+	AdminUserRoleAdmin AdminUserRole = "admin"
+	AdminUserRoleUser  AdminUserRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the AdminUserRole enum.
+func (e AdminUserRole) Valid() bool {
+	switch e {
+	case AdminUserRoleAdmin:
+		return true
+	case AdminUserRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdminUserStatus.
+const (
+	AdminUserStatusActive  AdminUserStatus = "active"
+	AdminUserStatusBlocked AdminUserStatus = "blocked"
+)
+
+// Valid indicates whether the value is a known member of the AdminUserStatus enum.
+func (e AdminUserStatus) Valid() bool {
+	switch e {
+	case AdminUserStatusActive:
+		return true
+	case AdminUserStatusBlocked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeviceSessionPlatform.
+const (
+	DeviceSessionPlatformAndroid     DeviceSessionPlatform = "android"
+	DeviceSessionPlatformIos         DeviceSessionPlatform = "ios"
+	DeviceSessionPlatformLessThannil DeviceSessionPlatform = "<nil>"
+	DeviceSessionPlatformWeb         DeviceSessionPlatform = "web"
+)
+
+// Valid indicates whether the value is a known member of the DeviceSessionPlatform enum.
+func (e DeviceSessionPlatform) Valid() bool {
+	switch e {
+	case DeviceSessionPlatformAndroid:
+		return true
+	case DeviceSessionPlatformIos:
+		return true
+	case DeviceSessionPlatformLessThannil:
+		return true
+	case DeviceSessionPlatformWeb:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MeRole.
+const (
+	MeRoleAdmin MeRole = "admin"
+	MeRoleUser  MeRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the MeRole enum.
+func (e MeRole) Valid() bool {
+	switch e {
+	case MeRoleAdmin:
+		return true
+	case MeRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdminListRegistrationsParamsStatus.
+const (
+	AdminListRegistrationsParamsStatusApproved AdminListRegistrationsParamsStatus = "approved"
+	AdminListRegistrationsParamsStatusPending  AdminListRegistrationsParamsStatus = "pending"
+	AdminListRegistrationsParamsStatusRejected AdminListRegistrationsParamsStatus = "rejected"
+)
+
+// Valid indicates whether the value is a known member of the AdminListRegistrationsParamsStatus enum.
+func (e AdminListRegistrationsParamsStatus) Valid() bool {
+	switch e {
+	case AdminListRegistrationsParamsStatusApproved:
+		return true
+	case AdminListRegistrationsParamsStatusPending:
+		return true
+	case AdminListRegistrationsParamsStatusRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdminCreateUserJSONBodyRole.
+const (
+	AdminCreateUserJSONBodyRoleAdmin AdminCreateUserJSONBodyRole = "admin"
+	AdminCreateUserJSONBodyRoleUser  AdminCreateUserJSONBodyRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the AdminCreateUserJSONBodyRole enum.
+func (e AdminCreateUserJSONBodyRole) Valid() bool {
+	switch e {
+	case AdminCreateUserJSONBodyRoleAdmin:
+		return true
+	case AdminCreateUserJSONBodyRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdminPatchUserJSONBodyRole.
+const (
+	AdminPatchUserJSONBodyRoleAdmin AdminPatchUserJSONBodyRole = "admin"
+	AdminPatchUserJSONBodyRoleUser  AdminPatchUserJSONBodyRole = "user"
+)
+
+// Valid indicates whether the value is a known member of the AdminPatchUserJSONBodyRole enum.
+func (e AdminPatchUserJSONBodyRole) Valid() bool {
+	switch e {
+	case AdminPatchUserJSONBodyRoleAdmin:
+		return true
+	case AdminPatchUserJSONBodyRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdminPatchUserJSONBodyStatus.
+const (
+	AdminPatchUserJSONBodyStatusActive  AdminPatchUserJSONBodyStatus = "active"
+	AdminPatchUserJSONBodyStatusBlocked AdminPatchUserJSONBodyStatus = "blocked"
+)
+
+// Valid indicates whether the value is a known member of the AdminPatchUserJSONBodyStatus enum.
+func (e AdminPatchUserJSONBodyStatus) Valid() bool {
+	switch e {
+	case AdminPatchUserJSONBodyStatusActive:
+		return true
+	case AdminPatchUserJSONBodyStatusBlocked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateRegistrationJSONBodyPlatform.
+const (
+	CreateRegistrationJSONBodyPlatformAndroid CreateRegistrationJSONBodyPlatform = "android"
+	CreateRegistrationJSONBodyPlatformIos     CreateRegistrationJSONBodyPlatform = "ios"
+	CreateRegistrationJSONBodyPlatformWeb     CreateRegistrationJSONBodyPlatform = "web"
+)
+
+// Valid indicates whether the value is a known member of the CreateRegistrationJSONBodyPlatform enum.
+func (e CreateRegistrationJSONBodyPlatform) Valid() bool {
+	switch e {
+	case CreateRegistrationJSONBodyPlatformAndroid:
+		return true
+	case CreateRegistrationJSONBodyPlatformIos:
+		return true
+	case CreateRegistrationJSONBodyPlatformWeb:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateRegistration201JSONResponseBodyStatus.
+const (
+	CreateRegistration201JSONResponseBodyStatusPending CreateRegistration201JSONResponseBodyStatus = "pending"
+)
+
+// Valid indicates whether the value is a known member of the CreateRegistration201JSONResponseBodyStatus enum.
+func (e CreateRegistration201JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case CreateRegistration201JSONResponseBodyStatusPending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetRegistration200JSONResponseBodyStatus.
+const (
+	GetRegistration200JSONResponseBodyStatusApproved GetRegistration200JSONResponseBodyStatus = "approved"
+	GetRegistration200JSONResponseBodyStatusPending  GetRegistration200JSONResponseBodyStatus = "pending"
+	GetRegistration200JSONResponseBodyStatusRejected GetRegistration200JSONResponseBodyStatus = "rejected"
+)
+
+// Valid indicates whether the value is a known member of the GetRegistration200JSONResponseBodyStatus enum.
+func (e GetRegistration200JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case GetRegistration200JSONResponseBodyStatusApproved:
+		return true
+	case GetRegistration200JSONResponseBodyStatusPending:
+		return true
+	case GetRegistration200JSONResponseBodyStatusRejected:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateSessionJSONBodyClient.
+const (
+	CreateSessionJSONBodyClientNative CreateSessionJSONBodyClient = "native"
+	CreateSessionJSONBodyClientWeb    CreateSessionJSONBodyClient = "web"
+)
+
+// Valid indicates whether the value is a known member of the CreateSessionJSONBodyClient enum.
+func (e CreateSessionJSONBodyClient) Valid() bool {
+	switch e {
+	case CreateSessionJSONBodyClientNative:
+		return true
+	case CreateSessionJSONBodyClientWeb:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateSessionJSONBodyPlatform.
+const (
+	CreateSessionJSONBodyPlatformAndroid CreateSessionJSONBodyPlatform = "android"
+	CreateSessionJSONBodyPlatformIos     CreateSessionJSONBodyPlatform = "ios"
+	CreateSessionJSONBodyPlatformWeb     CreateSessionJSONBodyPlatform = "web"
+)
+
+// Valid indicates whether the value is a known member of the CreateSessionJSONBodyPlatform enum.
+func (e CreateSessionJSONBodyPlatform) Valid() bool {
+	switch e {
+	case CreateSessionJSONBodyPlatformAndroid:
+		return true
+	case CreateSessionJSONBodyPlatformIos:
+		return true
+	case CreateSessionJSONBodyPlatformWeb:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for GetHealth200JSONResponseBodyRegistrationMode.
 const (
@@ -47,11 +320,208 @@ func (e GetHealth200JSONResponseBodyStatus) Valid() bool {
 	}
 }
 
+// AdminRegistration defines model for AdminRegistration.
+type AdminRegistration struct {
+	CreatedAt   time.Time               `json:"created_at"`
+	DeviceName  *string                 `json:"device_name"`
+	DisplayName string                  `json:"display_name"`
+	Id          Id                      `json:"id"`
+	Note        *string                 `json:"note"`
+	Platform    *string                 `json:"platform"`
+	Status      AdminRegistrationStatus `json:"status"`
+}
+
+// AdminRegistrationStatus defines model for AdminRegistration.Status.
+type AdminRegistrationStatus string
+
+// AdminUser defines model for AdminUser.
+type AdminUser struct {
+	ActiveSessions int        `json:"active_sessions"`
+	CreatedAt      time.Time  `json:"created_at"`
+	DisplayName    string     `json:"display_name"`
+	Id             Id         `json:"id"`
+	LastSeenAt     *time.Time `json:"last_seen_at"`
+
+	// PendingCodeExpiresAt Есть ли выданный, но не использованный код
+	PendingCodeExpiresAt *time.Time      `json:"pending_code_expires_at"`
+	RecordingsCount      int             `json:"recordings_count"`
+	Role                 AdminUserRole   `json:"role"`
+	Status               AdminUserStatus `json:"status"`
+	StorageBytes         int             `json:"storage_bytes"`
+}
+
+// AdminUserRole defines model for AdminUser.Role.
+type AdminUserRole string
+
+// AdminUserStatus defines model for AdminUser.Status.
+type AdminUserStatus string
+
+// DeviceSession defines model for DeviceSession.
+type DeviceSession struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// Current Это сеанс, с которого сделан запрос
+	Current    bool                   `json:"current"`
+	DeviceName *string                `json:"device_name"`
+	Id         Id                     `json:"id"`
+	LastUsedAt time.Time              `json:"last_used_at"`
+	Platform   *DeviceSessionPlatform `json:"platform"`
+}
+
+// DeviceSessionPlatform defines model for DeviceSession.Platform.
+type DeviceSessionPlatform string
+
+// Error defines model for Error.
+type Error struct {
+	Error struct {
+		// Code Example: session_revoked
+		Code string `json:"code"`
+
+		// Message Example: Доступ отозван. Введи новый код.
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
 // Id defines model for Id.
 type Id = openapi_types.UUID
 
+// IssuedCode defines model for IssuedCode.
+type IssuedCode struct {
+	// Code Example: 4821 0937
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Me defines model for Me.
+type Me struct {
+	// Categories Пока фиксированный список: Мысли, Работа, Личное, Встречи
+	Categories         []string `json:"categories"`
+	DefaultModelPreset string   `json:"default_model_preset"`
+	DisplayName        string   `json:"display_name"`
+	Id                 Id       `json:"id"`
+
+	// Locale Язык интерфейса и разбора
+	//
+	// Example: ru
+	Locale string `json:"locale"`
+	Role   MeRole `json:"role"`
+
+	// Timezone IANA. Нужна, чтобы превращать «в пятницу» из записи в дату напоминания.
+	//
+	// Example: Europe/Berlin
+	Timezone string `json:"timezone"`
+}
+
+// MeRole defines model for Me.Role.
+type MeRole string
+
+// SessionCreated defines model for SessionCreated.
+type SessionCreated struct {
+	// ExpiresAt Скользящий срок: продлевается при использовании, по умолчанию 30 дней.
+	ExpiresAt time.Time `json:"expires_at"`
+	SessionId Id        `json:"session_id"`
+
+	// Token Только для client=native. Показывается один раз.
+	Token *string `json:"token,omitempty"`
+	User  Me      `json:"user"`
+}
+
 // RecordingId defines model for RecordingId.
 type RecordingId = Id
+
+// BadRequest defines model for BadRequest.
+type BadRequest = Error
+
+// Forbidden defines model for Forbidden.
+type Forbidden = Error
+
+// NotFound defines model for NotFound.
+type NotFound = Error
+
+// TooManyRequests defines model for TooManyRequests.
+type TooManyRequests = Error
+
+// Unauthorized defines model for Unauthorized.
+type Unauthorized = Error
+
+// AdminListRegistrationsParams defines parameters for AdminListRegistrations.
+type AdminListRegistrationsParams struct {
+	Status *AdminListRegistrationsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+}
+
+// AdminListRegistrationsParamsStatus defines parameters for AdminListRegistrations.
+type AdminListRegistrationsParamsStatus string
+
+// AdminCreateUserJSONBody defines body for AdminCreateUser for application/json ContentType.
+type AdminCreateUserJSONBody struct {
+	DisplayName string                       `json:"display_name"`
+	Role        *AdminCreateUserJSONBodyRole `json:"role,omitempty"`
+}
+
+// AdminCreateUserJSONBodyRole defines model for AdminCreateUserJSONBody.Role.
+type AdminCreateUserJSONBodyRole string
+
+// AdminPatchUserJSONBody defines body for AdminPatchUser for application/json ContentType.
+type AdminPatchUserJSONBody struct {
+	DisplayName *string                       `json:"display_name,omitempty"`
+	Role        *AdminPatchUserJSONBodyRole   `json:"role,omitempty"`
+	Status      *AdminPatchUserJSONBodyStatus `json:"status,omitempty"`
+}
+
+// AdminPatchUserJSONBodyRole defines model for AdminPatchUserJSONBody.Role.
+type AdminPatchUserJSONBodyRole string
+
+// AdminPatchUserJSONBodyStatus defines model for AdminPatchUserJSONBody.Status.
+type AdminPatchUserJSONBodyStatus string
+
+// AdminIssueCodeJSONBody defines body for AdminIssueCode for application/json ContentType.
+type AdminIssueCodeJSONBody struct {
+	TtlHours *int `json:"ttl_hours,omitempty"`
+}
+
+// CreateRegistrationJSONBody defines body for CreateRegistration for application/json ContentType.
+type CreateRegistrationJSONBody struct {
+	DeviceName  *string `json:"device_name,omitempty"`
+	DisplayName string  `json:"display_name"`
+
+	// Note Кто вы, для админа
+	Note     *string                             `json:"note,omitempty"`
+	Platform *CreateRegistrationJSONBodyPlatform `json:"platform,omitempty"`
+}
+
+// CreateRegistrationJSONBodyPlatform defines model for CreateRegistrationJSONBody.Platform.
+type CreateRegistrationJSONBodyPlatform string
+
+// CreateRegistration201JSONResponseBodyStatus defines model for CreateRegistration201JSONResponseBody.Status.
+type CreateRegistration201JSONResponseBodyStatus string
+
+// GetRegistrationParams defines parameters for GetRegistration.
+type GetRegistrationParams struct {
+	XPollSecret string `json:"X-Poll-Secret"`
+}
+
+// GetRegistration200JSONResponseBodyStatus defines model for GetRegistration200JSONResponseBody.Status.
+type GetRegistration200JSONResponseBodyStatus string
+
+// CreateSessionJSONBody defines body for CreateSession for application/json ContentType.
+type CreateSessionJSONBody struct {
+	Client CreateSessionJSONBodyClient `json:"client"`
+
+	// Code 8 цифр; пробел между группами игнорируется.
+	//
+	// Example: 4821 0937
+	Code string `json:"code"`
+
+	// DeviceName Example: iPhone Маши
+	DeviceName *string                        `json:"device_name,omitempty"`
+	Platform   *CreateSessionJSONBodyPlatform `json:"platform,omitempty"`
+}
+
+// CreateSessionJSONBodyClient defines model for CreateSessionJSONBody.Client.
+type CreateSessionJSONBodyClient string
+
+// CreateSessionJSONBodyPlatform defines model for CreateSessionJSONBody.Platform.
+type CreateSessionJSONBodyPlatform string
 
 // GetHealth200JSONResponseBodyRegistrationMode defines model for GetHealth200JSONResponseBody.RegistrationMode.
 type GetHealth200JSONResponseBodyRegistrationMode string
@@ -59,19 +529,212 @@ type GetHealth200JSONResponseBodyRegistrationMode string
 // GetHealth200JSONResponseBodyStatus defines model for GetHealth200JSONResponseBody.Status.
 type GetHealth200JSONResponseBodyStatus string
 
+// PatchMeJSONBody defines body for PatchMe for application/json ContentType.
+type PatchMeJSONBody struct {
+	// DefaultModelPreset id из GET /models
+	DefaultModelPreset *string `json:"default_model_preset,omitempty"`
+	DisplayName        *string `json:"display_name,omitempty"`
+
+	// Locale Example: ru
+	Locale *string `json:"locale,omitempty"`
+
+	// Timezone Example: Europe/Berlin
+	Timezone *string `json:"timezone,omitempty"`
+}
+
+// AdminCreateUserJSONRequestBody defines body for AdminCreateUser for application/json ContentType.
+type AdminCreateUserJSONRequestBody AdminCreateUserJSONBody
+
+// AdminPatchUserJSONRequestBody defines body for AdminPatchUser for application/json ContentType.
+type AdminPatchUserJSONRequestBody AdminPatchUserJSONBody
+
+// AdminIssueCodeJSONRequestBody defines body for AdminIssueCode for application/json ContentType.
+type AdminIssueCodeJSONRequestBody AdminIssueCodeJSONBody
+
+// CreateRegistrationJSONRequestBody defines body for CreateRegistration for application/json ContentType.
+type CreateRegistrationJSONRequestBody CreateRegistrationJSONBody
+
+// CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
+type CreateSessionJSONRequestBody CreateSessionJSONBody
+
+// PatchMeJSONRequestBody defines body for PatchMe for application/json ContentType.
+type PatchMeJSONRequestBody PatchMeJSONBody
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// AdminListRegistrations Заявки на доступ
+	// (GET /api/v1/admin/registrations)
+	AdminListRegistrations(w http.ResponseWriter, r *http.Request, params AdminListRegistrationsParams)
+	// AdminApproveRegistration Одобрить заявку
+	// (POST /api/v1/admin/registrations/{registration_id}/approve)
+	AdminApproveRegistration(w http.ResponseWriter, r *http.Request, registrationId Id)
+	// AdminRejectRegistration Отклонить заявку
+	// (POST /api/v1/admin/registrations/{registration_id}/reject)
+	AdminRejectRegistration(w http.ResponseWriter, r *http.Request, registrationId Id)
+	// AdminDeleteSession Отключить одно устройство
+	// (DELETE /api/v1/admin/sessions/{session_id})
+	AdminDeleteSession(w http.ResponseWriter, r *http.Request, sessionId Id)
+	// AdminListUsers Пользователи
+	// (GET /api/v1/admin/users)
+	AdminListUsers(w http.ResponseWriter, r *http.Request)
+	// AdminCreateUser Завести пользователя
+	// (POST /api/v1/admin/users)
+	AdminCreateUser(w http.ResponseWriter, r *http.Request)
+	// AdminPatchUser Переименовать, заблокировать, сменить роль
+	// (PATCH /api/v1/admin/users/{user_id})
+	AdminPatchUser(w http.ResponseWriter, r *http.Request, userId Id)
+	// AdminIssueCode Выписать новый код входа
+	// (POST /api/v1/admin/users/{user_id}/codes)
+	AdminIssueCode(w http.ResponseWriter, r *http.Request, userId Id)
+	// AdminRevokeUser Отозвать доступ
+	// (POST /api/v1/admin/users/{user_id}/revoke)
+	AdminRevokeUser(w http.ResponseWriter, r *http.Request, userId Id)
+	// AdminListUserSessions Устройства пользователя
+	// (GET /api/v1/admin/users/{user_id}/sessions)
+	AdminListUserSessions(w http.ResponseWriter, r *http.Request, userId Id)
+	// CreateRegistration Запросить доступ (только при registration_mode=approval)
+	// (POST /api/v1/auth/registrations)
+	CreateRegistration(w http.ResponseWriter, r *http.Request)
+	// GetRegistration Статус заявки
+	// (GET /api/v1/auth/registrations/{registration_id})
+	GetRegistration(w http.ResponseWriter, r *http.Request, registrationId Id, params GetRegistrationParams)
+	// DeleteCurrentSession Выйти на текущем устройстве
+	// (DELETE /api/v1/auth/session)
+	DeleteCurrentSession(w http.ResponseWriter, r *http.Request)
+	// CreateSession Обменять код входа на сеанс устройства
+	// (POST /api/v1/auth/sessions)
+	CreateSession(w http.ResponseWriter, r *http.Request)
 	// GetHealth Проверка доступности сервера
 	// (GET /api/v1/health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// GetMe Текущий пользователь
+	// (GET /api/v1/me)
+	GetMe(w http.ResponseWriter, r *http.Request)
+	// PatchMe Изменить настройки
+	// (PATCH /api/v1/me)
+	PatchMe(w http.ResponseWriter, r *http.Request)
+	// ListMySessions Мои устройства
+	// (GET /api/v1/me/sessions)
+	ListMySessions(w http.ResponseWriter, r *http.Request)
+	// DeleteMySession Отключить своё устройство
+	// (DELETE /api/v1/me/sessions/{session_id})
+	DeleteMySession(w http.ResponseWriter, r *http.Request, sessionId Id)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
 
+// AdminListRegistrations Заявки на доступ
+// (GET /api/v1/admin/registrations)
+func (_ Unimplemented) AdminListRegistrations(w http.ResponseWriter, r *http.Request, params AdminListRegistrationsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminApproveRegistration Одобрить заявку
+// (POST /api/v1/admin/registrations/{registration_id}/approve)
+func (_ Unimplemented) AdminApproveRegistration(w http.ResponseWriter, r *http.Request, registrationId Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminRejectRegistration Отклонить заявку
+// (POST /api/v1/admin/registrations/{registration_id}/reject)
+func (_ Unimplemented) AdminRejectRegistration(w http.ResponseWriter, r *http.Request, registrationId Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminDeleteSession Отключить одно устройство
+// (DELETE /api/v1/admin/sessions/{session_id})
+func (_ Unimplemented) AdminDeleteSession(w http.ResponseWriter, r *http.Request, sessionId Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListUsers Пользователи
+// (GET /api/v1/admin/users)
+func (_ Unimplemented) AdminListUsers(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminCreateUser Завести пользователя
+// (POST /api/v1/admin/users)
+func (_ Unimplemented) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminPatchUser Переименовать, заблокировать, сменить роль
+// (PATCH /api/v1/admin/users/{user_id})
+func (_ Unimplemented) AdminPatchUser(w http.ResponseWriter, r *http.Request, userId Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminIssueCode Выписать новый код входа
+// (POST /api/v1/admin/users/{user_id}/codes)
+func (_ Unimplemented) AdminIssueCode(w http.ResponseWriter, r *http.Request, userId Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminRevokeUser Отозвать доступ
+// (POST /api/v1/admin/users/{user_id}/revoke)
+func (_ Unimplemented) AdminRevokeUser(w http.ResponseWriter, r *http.Request, userId Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListUserSessions Устройства пользователя
+// (GET /api/v1/admin/users/{user_id}/sessions)
+func (_ Unimplemented) AdminListUserSessions(w http.ResponseWriter, r *http.Request, userId Id) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateRegistration Запросить доступ (только при registration_mode=approval)
+// (POST /api/v1/auth/registrations)
+func (_ Unimplemented) CreateRegistration(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetRegistration Статус заявки
+// (GET /api/v1/auth/registrations/{registration_id})
+func (_ Unimplemented) GetRegistration(w http.ResponseWriter, r *http.Request, registrationId Id, params GetRegistrationParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteCurrentSession Выйти на текущем устройстве
+// (DELETE /api/v1/auth/session)
+func (_ Unimplemented) DeleteCurrentSession(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateSession Обменять код входа на сеанс устройства
+// (POST /api/v1/auth/sessions)
+func (_ Unimplemented) CreateSession(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetHealth Проверка доступности сервера
 // (GET /api/v1/health)
 func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetMe Текущий пользователь
+// (GET /api/v1/me)
+func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PatchMe Изменить настройки
+// (PATCH /api/v1/me)
+func (_ Unimplemented) PatchMe(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMySessions Мои устройства
+// (GET /api/v1/me/sessions)
+func (_ Unimplemented) ListMySessions(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteMySession Отключить своё устройство
+// (DELETE /api/v1/me/sessions/{session_id})
+func (_ Unimplemented) DeleteMySession(w http.ResponseWriter, r *http.Request, sessionId Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -84,11 +747,418 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// AdminListRegistrations operation middleware
+func (siw *ServerInterfaceWrapper) AdminListRegistrations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminListRegistrationsParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListRegistrations(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminApproveRegistration operation middleware
+func (siw *ServerInterfaceWrapper) AdminApproveRegistration(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "registration_id" -------------
+	var registrationId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "registration_id", chi.URLParam(r, "registration_id"), &registrationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "registration_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminApproveRegistration(w, r, registrationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRejectRegistration operation middleware
+func (siw *ServerInterfaceWrapper) AdminRejectRegistration(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "registration_id" -------------
+	var registrationId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "registration_id", chi.URLParam(r, "registration_id"), &registrationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "registration_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRejectRegistration(w, r, registrationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteSession operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "session_id" -------------
+	var sessionId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_id", chi.URLParam(r, "session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteSession(w, r, sessionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListUsers operation middleware
+func (siw *ServerInterfaceWrapper) AdminListUsers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListUsers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminCreateUser operation middleware
+func (siw *ServerInterfaceWrapper) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminCreateUser(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPatchUser operation middleware
+func (siw *ServerInterfaceWrapper) AdminPatchUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPatchUser(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminIssueCode operation middleware
+func (siw *ServerInterfaceWrapper) AdminIssueCode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminIssueCode(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRevokeUser operation middleware
+func (siw *ServerInterfaceWrapper) AdminRevokeUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRevokeUser(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListUserSessions operation middleware
+func (siw *ServerInterfaceWrapper) AdminListUserSessions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListUserSessions(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRegistration operation middleware
+func (siw *ServerInterfaceWrapper) CreateRegistration(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRegistration(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRegistration operation middleware
+func (siw *ServerInterfaceWrapper) GetRegistration(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "registration_id" -------------
+	var registrationId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "registration_id", chi.URLParam(r, "registration_id"), &registrationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "registration_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetRegistrationParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Poll-Secret" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Poll-Secret")]; found {
+		var XPollSecret string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Poll-Secret", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Poll-Secret", valueList[0], &XPollSecret, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Poll-Secret", Err: err})
+			return
+		}
+
+		params.XPollSecret = XPollSecret
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Poll-Secret is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Poll-Secret", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRegistration(w, r, registrationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCurrentSession operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCurrentSession(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCurrentSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSession operation middleware
+func (siw *ServerInterfaceWrapper) CreateSession(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMe operation middleware
+func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchMe operation middleware
+func (siw *ServerInterfaceWrapper) PatchMe(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMySessions operation middleware
+func (siw *ServerInterfaceWrapper) ListMySessions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMySessions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteMySession operation middleware
+func (siw *ServerInterfaceWrapper) DeleteMySession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "session_id" -------------
+	var sessionId Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "session_id", chi.URLParam(r, "session_id"), &sessionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteMySession(w, r, sessionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -215,8 +1285,999 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/health", wrapper.GetHealth)
 	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/auth/sessions", wrapper.CreateSession)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/auth/session", wrapper.DeleteCurrentSession)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/auth/registrations", wrapper.CreateRegistration)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/auth/registrations/{registration_id}", wrapper.GetRegistration)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/me", wrapper.GetMe)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/v1/me", wrapper.PatchMe)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/me/sessions", wrapper.ListMySessions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/me/sessions/{session_id}", wrapper.DeleteMySession)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/users", wrapper.AdminListUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/admin/users", wrapper.AdminCreateUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/api/v1/admin/users/{user_id}", wrapper.AdminPatchUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/admin/users/{user_id}/codes", wrapper.AdminIssueCode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/admin/users/{user_id}/revoke", wrapper.AdminRevokeUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/users/{user_id}/sessions", wrapper.AdminListUserSessions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/admin/sessions/{session_id}", wrapper.AdminDeleteSession)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/registrations", wrapper.AdminListRegistrations)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/admin/registrations/{registration_id}/approve", wrapper.AdminApproveRegistration)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/admin/registrations/{registration_id}/reject", wrapper.AdminRejectRegistration)
+	})
 
 	return r
+}
+
+type BadRequestJSONResponse Error
+
+type ForbiddenJSONResponse Error
+
+type NotFoundJSONResponse Error
+
+type TooManyRequestsResponseHeaders struct {
+	RetryAfter *int
+}
+type TooManyRequestsJSONResponse struct {
+	Body Error
+
+	Headers TooManyRequestsResponseHeaders
+}
+
+type UnauthorizedJSONResponse Error
+
+type AdminListRegistrationsRequestObject struct {
+	Params AdminListRegistrationsParams
+}
+
+type AdminListRegistrationsResponseObject interface {
+	VisitAdminListRegistrationsResponse(w http.ResponseWriter) error
+}
+
+type AdminListRegistrations200JSONResponse struct {
+	Items []AdminRegistration `json:"items"`
+}
+
+func (response AdminListRegistrations200JSONResponse) VisitAdminListRegistrationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListRegistrations401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AdminListRegistrations401JSONResponse) VisitAdminListRegistrationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListRegistrations403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AdminListRegistrations403JSONResponse) VisitAdminListRegistrationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminApproveRegistrationRequestObject struct {
+	RegistrationId Id `json:"registration_id"`
+}
+
+type AdminApproveRegistrationResponseObject interface {
+	VisitAdminApproveRegistrationResponse(w http.ResponseWriter) error
+}
+
+type AdminApproveRegistration200JSONResponse struct {
+	User *AdminUser `json:"user,omitempty"`
+}
+
+func (response AdminApproveRegistration200JSONResponse) VisitAdminApproveRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminApproveRegistration401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AdminApproveRegistration401JSONResponse) VisitAdminApproveRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminApproveRegistration403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AdminApproveRegistration403JSONResponse) VisitAdminApproveRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminApproveRegistration404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AdminApproveRegistration404JSONResponse) VisitAdminApproveRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminApproveRegistration409JSONResponse Error
+
+func (response AdminApproveRegistration409JSONResponse) VisitAdminApproveRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRejectRegistrationRequestObject struct {
+	RegistrationId Id `json:"registration_id"`
+}
+
+type AdminRejectRegistrationResponseObject interface {
+	VisitAdminRejectRegistrationResponse(w http.ResponseWriter) error
+}
+
+type AdminRejectRegistration200JSONResponse struct {
+	User *AdminUser `json:"user,omitempty"`
+}
+
+func (response AdminRejectRegistration200JSONResponse) VisitAdminRejectRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRejectRegistration401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AdminRejectRegistration401JSONResponse) VisitAdminRejectRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRejectRegistration403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AdminRejectRegistration403JSONResponse) VisitAdminRejectRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRejectRegistration404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AdminRejectRegistration404JSONResponse) VisitAdminRejectRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRejectRegistration409JSONResponse Error
+
+func (response AdminRejectRegistration409JSONResponse) VisitAdminRejectRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteSessionRequestObject struct {
+	SessionId Id `json:"session_id"`
+}
+
+type AdminDeleteSessionResponseObject interface {
+	VisitAdminDeleteSessionResponse(w http.ResponseWriter) error
+}
+
+type AdminDeleteSession204Response struct {
+}
+
+func (response AdminDeleteSession204Response) VisitAdminDeleteSessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminDeleteSession401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AdminDeleteSession401JSONResponse) VisitAdminDeleteSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteSession403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AdminDeleteSession403JSONResponse) VisitAdminDeleteSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminDeleteSession404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AdminDeleteSession404JSONResponse) VisitAdminDeleteSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListUsersRequestObject struct {
+}
+
+type AdminListUsersResponseObject interface {
+	VisitAdminListUsersResponse(w http.ResponseWriter) error
+}
+
+type AdminListUsers200JSONResponse struct {
+	Items []AdminUser `json:"items"`
+}
+
+func (response AdminListUsers200JSONResponse) VisitAdminListUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListUsers401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AdminListUsers401JSONResponse) VisitAdminListUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListUsers403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AdminListUsers403JSONResponse) VisitAdminListUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateUserRequestObject struct {
+	Body *AdminCreateUserJSONRequestBody
+}
+
+type AdminCreateUserResponseObject interface {
+	VisitAdminCreateUserResponse(w http.ResponseWriter) error
+}
+
+type AdminCreateUser201JSONResponse struct {
+	Code IssuedCode `json:"code"`
+	User AdminUser  `json:"user"`
+}
+
+func (response AdminCreateUser201JSONResponse) VisitAdminCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateUser400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response AdminCreateUser400JSONResponse) VisitAdminCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateUser401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AdminCreateUser401JSONResponse) VisitAdminCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminCreateUser403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AdminCreateUser403JSONResponse) VisitAdminCreateUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPatchUserRequestObject struct {
+	UserId Id `json:"user_id"`
+	Body   *AdminPatchUserJSONRequestBody
+}
+
+type AdminPatchUserResponseObject interface {
+	VisitAdminPatchUserResponse(w http.ResponseWriter) error
+}
+
+type AdminPatchUser200JSONResponse AdminUser
+
+func (response AdminPatchUser200JSONResponse) VisitAdminPatchUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPatchUser400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response AdminPatchUser400JSONResponse) VisitAdminPatchUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPatchUser401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AdminPatchUser401JSONResponse) VisitAdminPatchUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPatchUser403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AdminPatchUser403JSONResponse) VisitAdminPatchUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPatchUser404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AdminPatchUser404JSONResponse) VisitAdminPatchUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminPatchUser409JSONResponse Error
+
+func (response AdminPatchUser409JSONResponse) VisitAdminPatchUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueCodeRequestObject struct {
+	UserId Id `json:"user_id"`
+	Body   *AdminIssueCodeJSONRequestBody
+}
+
+type AdminIssueCodeResponseObject interface {
+	VisitAdminIssueCodeResponse(w http.ResponseWriter) error
+}
+
+type AdminIssueCode201JSONResponse IssuedCode
+
+func (response AdminIssueCode201JSONResponse) VisitAdminIssueCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueCode400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response AdminIssueCode400JSONResponse) VisitAdminIssueCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueCode401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AdminIssueCode401JSONResponse) VisitAdminIssueCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueCode403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AdminIssueCode403JSONResponse) VisitAdminIssueCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueCode404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AdminIssueCode404JSONResponse) VisitAdminIssueCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminIssueCode409JSONResponse Error
+
+func (response AdminIssueCode409JSONResponse) VisitAdminIssueCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeUserRequestObject struct {
+	UserId Id `json:"user_id"`
+}
+
+type AdminRevokeUserResponseObject interface {
+	VisitAdminRevokeUserResponse(w http.ResponseWriter) error
+}
+
+type AdminRevokeUser204Response struct {
+}
+
+func (response AdminRevokeUser204Response) VisitAdminRevokeUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AdminRevokeUser401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AdminRevokeUser401JSONResponse) VisitAdminRevokeUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeUser403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AdminRevokeUser403JSONResponse) VisitAdminRevokeUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminRevokeUser404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AdminRevokeUser404JSONResponse) VisitAdminRevokeUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListUserSessionsRequestObject struct {
+	UserId Id `json:"user_id"`
+}
+
+type AdminListUserSessionsResponseObject interface {
+	VisitAdminListUserSessionsResponse(w http.ResponseWriter) error
+}
+
+type AdminListUserSessions200JSONResponse struct {
+	Items []DeviceSession `json:"items"`
+}
+
+func (response AdminListUserSessions200JSONResponse) VisitAdminListUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListUserSessions401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AdminListUserSessions401JSONResponse) VisitAdminListUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AdminListUserSessions403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AdminListUserSessions403JSONResponse) VisitAdminListUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRegistrationRequestObject struct {
+	Body *CreateRegistrationJSONRequestBody
+}
+
+type CreateRegistrationResponseObject interface {
+	VisitCreateRegistrationResponse(w http.ResponseWriter) error
+}
+
+type CreateRegistration201JSONResponse struct {
+	// PollSecret Показывается один раз. Нужен для опроса.
+	PollSecret     string                                      `json:"poll_secret"`
+	RegistrationId Id                                          `json:"registration_id"`
+	Status         CreateRegistration201JSONResponseBodyStatus `json:"status"`
+}
+
+func (response CreateRegistration201JSONResponse) VisitCreateRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRegistration400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateRegistration400JSONResponse) VisitCreateRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRegistration403JSONResponse Error
+
+func (response CreateRegistration403JSONResponse) VisitCreateRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRegistration429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response CreateRegistration429JSONResponse) VisitCreateRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRegistrationRequestObject struct {
+	RegistrationId Id `json:"registration_id"`
+	Params         GetRegistrationParams
+}
+
+type GetRegistrationResponseObject interface {
+	VisitGetRegistrationResponse(w http.ResponseWriter) error
+}
+
+type GetRegistration200JSONResponse struct {
+	Session *SessionCreated                          `json:"session,omitempty"`
+	Status  GetRegistration200JSONResponseBodyStatus `json:"status"`
+}
+
+func (response GetRegistration200JSONResponse) VisitGetRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRegistration404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetRegistration404JSONResponse) VisitGetRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCurrentSessionRequestObject struct {
+}
+
+type DeleteCurrentSessionResponseObject interface {
+	VisitDeleteCurrentSessionResponse(w http.ResponseWriter) error
+}
+
+type DeleteCurrentSession204Response struct {
+}
+
+func (response DeleteCurrentSession204Response) VisitDeleteCurrentSessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteCurrentSession401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteCurrentSession401JSONResponse) VisitDeleteCurrentSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSessionRequestObject struct {
+	Body *CreateSessionJSONRequestBody
+}
+
+type CreateSessionResponseObject interface {
+	VisitCreateSessionResponse(w http.ResponseWriter) error
+}
+
+type CreateSession201ResponseHeaders struct {
+	SetCookie *string
+}
+
+type CreateSession201JSONResponse struct {
+	Body    SessionCreated
+	Headers CreateSession201ResponseHeaders
+}
+
+func (response CreateSession201JSONResponse) VisitCreateSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.SetCookie != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", *response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+			}
+			w.Header().Set("Set-Cookie", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSession400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateSession400JSONResponse) VisitCreateSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSession403JSONResponse Error
+
+func (response CreateSession403JSONResponse) VisitCreateSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSession429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response CreateSession429JSONResponse) VisitCreateSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetHealthRequestObject struct {
@@ -255,11 +2316,231 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	return err
 }
 
+type GetMeRequestObject struct {
+}
+
+type GetMeResponseObject interface {
+	VisitGetMeResponse(w http.ResponseWriter) error
+}
+
+type GetMe200JSONResponse Me
+
+func (response GetMe200JSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMe401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetMe401JSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchMeRequestObject struct {
+	Body *PatchMeJSONRequestBody
+}
+
+type PatchMeResponseObject interface {
+	VisitPatchMeResponse(w http.ResponseWriter) error
+}
+
+type PatchMe200JSONResponse Me
+
+func (response PatchMe200JSONResponse) VisitPatchMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchMe400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response PatchMe400JSONResponse) VisitPatchMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchMe401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response PatchMe401JSONResponse) VisitPatchMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMySessionsRequestObject struct {
+}
+
+type ListMySessionsResponseObject interface {
+	VisitListMySessionsResponse(w http.ResponseWriter) error
+}
+
+type ListMySessions200JSONResponse struct {
+	Items []DeviceSession `json:"items"`
+}
+
+func (response ListMySessions200JSONResponse) VisitListMySessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMySessions401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListMySessions401JSONResponse) VisitListMySessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteMySessionRequestObject struct {
+	SessionId Id `json:"session_id"`
+}
+
+type DeleteMySessionResponseObject interface {
+	VisitDeleteMySessionResponse(w http.ResponseWriter) error
+}
+
+type DeleteMySession204Response struct {
+}
+
+func (response DeleteMySession204Response) VisitDeleteMySessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteMySession401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteMySession401JSONResponse) VisitDeleteMySessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthorizedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteMySession404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeleteMySession404JSONResponse) VisitDeleteMySessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// AdminListRegistrations Заявки на доступ
+	// (GET /api/v1/admin/registrations)
+	AdminListRegistrations(ctx context.Context, request AdminListRegistrationsRequestObject) (AdminListRegistrationsResponseObject, error)
+	// AdminApproveRegistration Одобрить заявку
+	// (POST /api/v1/admin/registrations/{registration_id}/approve)
+	AdminApproveRegistration(ctx context.Context, request AdminApproveRegistrationRequestObject) (AdminApproveRegistrationResponseObject, error)
+	// AdminRejectRegistration Отклонить заявку
+	// (POST /api/v1/admin/registrations/{registration_id}/reject)
+	AdminRejectRegistration(ctx context.Context, request AdminRejectRegistrationRequestObject) (AdminRejectRegistrationResponseObject, error)
+	// AdminDeleteSession Отключить одно устройство
+	// (DELETE /api/v1/admin/sessions/{session_id})
+	AdminDeleteSession(ctx context.Context, request AdminDeleteSessionRequestObject) (AdminDeleteSessionResponseObject, error)
+	// AdminListUsers Пользователи
+	// (GET /api/v1/admin/users)
+	AdminListUsers(ctx context.Context, request AdminListUsersRequestObject) (AdminListUsersResponseObject, error)
+	// AdminCreateUser Завести пользователя
+	// (POST /api/v1/admin/users)
+	AdminCreateUser(ctx context.Context, request AdminCreateUserRequestObject) (AdminCreateUserResponseObject, error)
+	// AdminPatchUser Переименовать, заблокировать, сменить роль
+	// (PATCH /api/v1/admin/users/{user_id})
+	AdminPatchUser(ctx context.Context, request AdminPatchUserRequestObject) (AdminPatchUserResponseObject, error)
+	// AdminIssueCode Выписать новый код входа
+	// (POST /api/v1/admin/users/{user_id}/codes)
+	AdminIssueCode(ctx context.Context, request AdminIssueCodeRequestObject) (AdminIssueCodeResponseObject, error)
+	// AdminRevokeUser Отозвать доступ
+	// (POST /api/v1/admin/users/{user_id}/revoke)
+	AdminRevokeUser(ctx context.Context, request AdminRevokeUserRequestObject) (AdminRevokeUserResponseObject, error)
+	// AdminListUserSessions Устройства пользователя
+	// (GET /api/v1/admin/users/{user_id}/sessions)
+	AdminListUserSessions(ctx context.Context, request AdminListUserSessionsRequestObject) (AdminListUserSessionsResponseObject, error)
+	// CreateRegistration Запросить доступ (только при registration_mode=approval)
+	// (POST /api/v1/auth/registrations)
+	CreateRegistration(ctx context.Context, request CreateRegistrationRequestObject) (CreateRegistrationResponseObject, error)
+	// GetRegistration Статус заявки
+	// (GET /api/v1/auth/registrations/{registration_id})
+	GetRegistration(ctx context.Context, request GetRegistrationRequestObject) (GetRegistrationResponseObject, error)
+	// DeleteCurrentSession Выйти на текущем устройстве
+	// (DELETE /api/v1/auth/session)
+	DeleteCurrentSession(ctx context.Context, request DeleteCurrentSessionRequestObject) (DeleteCurrentSessionResponseObject, error)
+	// CreateSession Обменять код входа на сеанс устройства
+	// (POST /api/v1/auth/sessions)
+	CreateSession(ctx context.Context, request CreateSessionRequestObject) (CreateSessionResponseObject, error)
 	// GetHealth Проверка доступности сервера
 	// (GET /api/v1/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// GetMe Текущий пользователь
+	// (GET /api/v1/me)
+	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// PatchMe Изменить настройки
+	// (PATCH /api/v1/me)
+	PatchMe(ctx context.Context, request PatchMeRequestObject) (PatchMeResponseObject, error)
+	// ListMySessions Мои устройства
+	// (GET /api/v1/me/sessions)
+	ListMySessions(ctx context.Context, request ListMySessionsRequestObject) (ListMySessionsResponseObject, error)
+	// DeleteMySession Отключить своё устройство
+	// (DELETE /api/v1/me/sessions/{session_id})
+	DeleteMySession(ctx context.Context, request DeleteMySessionRequestObject) (DeleteMySessionResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -304,6 +2585,399 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
+// AdminListRegistrations operation middleware
+func (sh *strictHandler) AdminListRegistrations(w http.ResponseWriter, r *http.Request, params AdminListRegistrationsParams) {
+	var request AdminListRegistrationsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminListRegistrations(ctx, request.(AdminListRegistrationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminListRegistrations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminListRegistrationsResponseObject); ok {
+		if err := validResponse.VisitAdminListRegistrationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminApproveRegistration operation middleware
+func (sh *strictHandler) AdminApproveRegistration(w http.ResponseWriter, r *http.Request, registrationId Id) {
+	var request AdminApproveRegistrationRequestObject
+
+	request.RegistrationId = registrationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminApproveRegistration(ctx, request.(AdminApproveRegistrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminApproveRegistration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminApproveRegistrationResponseObject); ok {
+		if err := validResponse.VisitAdminApproveRegistrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminRejectRegistration operation middleware
+func (sh *strictHandler) AdminRejectRegistration(w http.ResponseWriter, r *http.Request, registrationId Id) {
+	var request AdminRejectRegistrationRequestObject
+
+	request.RegistrationId = registrationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminRejectRegistration(ctx, request.(AdminRejectRegistrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminRejectRegistration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminRejectRegistrationResponseObject); ok {
+		if err := validResponse.VisitAdminRejectRegistrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminDeleteSession operation middleware
+func (sh *strictHandler) AdminDeleteSession(w http.ResponseWriter, r *http.Request, sessionId Id) {
+	var request AdminDeleteSessionRequestObject
+
+	request.SessionId = sessionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminDeleteSession(ctx, request.(AdminDeleteSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminDeleteSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminDeleteSessionResponseObject); ok {
+		if err := validResponse.VisitAdminDeleteSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminListUsers operation middleware
+func (sh *strictHandler) AdminListUsers(w http.ResponseWriter, r *http.Request) {
+	var request AdminListUsersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminListUsers(ctx, request.(AdminListUsersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminListUsers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminListUsersResponseObject); ok {
+		if err := validResponse.VisitAdminListUsersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminCreateUser operation middleware
+func (sh *strictHandler) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
+	var request AdminCreateUserRequestObject
+
+	var body AdminCreateUserJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminCreateUser(ctx, request.(AdminCreateUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminCreateUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminCreateUserResponseObject); ok {
+		if err := validResponse.VisitAdminCreateUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminPatchUser operation middleware
+func (sh *strictHandler) AdminPatchUser(w http.ResponseWriter, r *http.Request, userId Id) {
+	var request AdminPatchUserRequestObject
+
+	request.UserId = userId
+
+	var body AdminPatchUserJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminPatchUser(ctx, request.(AdminPatchUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminPatchUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminPatchUserResponseObject); ok {
+		if err := validResponse.VisitAdminPatchUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminIssueCode operation middleware
+func (sh *strictHandler) AdminIssueCode(w http.ResponseWriter, r *http.Request, userId Id) {
+	var request AdminIssueCodeRequestObject
+
+	request.UserId = userId
+
+	var body AdminIssueCodeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminIssueCode(ctx, request.(AdminIssueCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminIssueCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminIssueCodeResponseObject); ok {
+		if err := validResponse.VisitAdminIssueCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminRevokeUser operation middleware
+func (sh *strictHandler) AdminRevokeUser(w http.ResponseWriter, r *http.Request, userId Id) {
+	var request AdminRevokeUserRequestObject
+
+	request.UserId = userId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminRevokeUser(ctx, request.(AdminRevokeUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminRevokeUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminRevokeUserResponseObject); ok {
+		if err := validResponse.VisitAdminRevokeUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AdminListUserSessions operation middleware
+func (sh *strictHandler) AdminListUserSessions(w http.ResponseWriter, r *http.Request, userId Id) {
+	var request AdminListUserSessionsRequestObject
+
+	request.UserId = userId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AdminListUserSessions(ctx, request.(AdminListUserSessionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AdminListUserSessions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AdminListUserSessionsResponseObject); ok {
+		if err := validResponse.VisitAdminListUserSessionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRegistration operation middleware
+func (sh *strictHandler) CreateRegistration(w http.ResponseWriter, r *http.Request) {
+	var request CreateRegistrationRequestObject
+
+	var body CreateRegistrationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRegistration(ctx, request.(CreateRegistrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRegistration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRegistrationResponseObject); ok {
+		if err := validResponse.VisitCreateRegistrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRegistration operation middleware
+func (sh *strictHandler) GetRegistration(w http.ResponseWriter, r *http.Request, registrationId Id, params GetRegistrationParams) {
+	var request GetRegistrationRequestObject
+
+	request.RegistrationId = registrationId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRegistration(ctx, request.(GetRegistrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRegistration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRegistrationResponseObject); ok {
+		if err := validResponse.VisitGetRegistrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCurrentSession operation middleware
+func (sh *strictHandler) DeleteCurrentSession(w http.ResponseWriter, r *http.Request) {
+	var request DeleteCurrentSessionRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteCurrentSession(ctx, request.(DeleteCurrentSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCurrentSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCurrentSessionResponseObject); ok {
+		if err := validResponse.VisitDeleteCurrentSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSession operation middleware
+func (sh *strictHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
+	var request CreateSessionRequestObject
+
+	var body CreateSessionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSession(ctx, request.(CreateSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSessionResponseObject); ok {
+		if err := validResponse.VisitCreateSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetHealth operation middleware
 func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 	var request GetHealthRequestObject
@@ -321,6 +2995,111 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHealthResponseObject); ok {
 		if err := validResponse.VisitGetHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMe operation middleware
+func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
+	var request GetMeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMe(ctx, request.(GetMeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMe")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMeResponseObject); ok {
+		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchMe operation middleware
+func (sh *strictHandler) PatchMe(w http.ResponseWriter, r *http.Request) {
+	var request PatchMeRequestObject
+
+	var body PatchMeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchMe(ctx, request.(PatchMeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchMe")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchMeResponseObject); ok {
+		if err := validResponse.VisitPatchMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMySessions operation middleware
+func (sh *strictHandler) ListMySessions(w http.ResponseWriter, r *http.Request) {
+	var request ListMySessionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListMySessions(ctx, request.(ListMySessionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMySessions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMySessionsResponseObject); ok {
+		if err := validResponse.VisitListMySessionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteMySession operation middleware
+func (sh *strictHandler) DeleteMySession(w http.ResponseWriter, r *http.Request, sessionId Id) {
+	var request DeleteMySessionRequestObject
+
+	request.SessionId = sessionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteMySession(ctx, request.(DeleteMySessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteMySession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteMySessionResponseObject); ok {
+		if err := validResponse.VisitDeleteMySessionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

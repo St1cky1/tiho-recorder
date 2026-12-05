@@ -4,7 +4,12 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
+	"math"
 	"net/http"
+	"strconv"
+
+	"github.com/St1cky1/tiho-recorder/backend/internal/api/domain"
 )
 
 // Коды ошибок, общие для всех ручек. Клиенты решают по code, message показывают человеку.
@@ -18,6 +23,50 @@ const (
 	codeNotReady         = "not_ready"
 	codeInternal         = "internal"
 )
+
+// domainErrors — ответы на ошибки сценариев. Тексты для человека, без данных пользователя.
+var domainErrors = []struct {
+	err     error
+	status  int
+	code    string
+	message string
+}{
+	{domain.ErrUnauthenticated, http.StatusUnauthorized, "unauthenticated", "Нужно войти по коду."},
+	{domain.ErrSessionExpired, http.StatusUnauthorized, "session_expired", "Сеанс истёк. Введи новый код."},
+	{domain.ErrSessionRevoked, http.StatusUnauthorized, "session_revoked", "Доступ отозван. Введи новый код."},
+	{domain.ErrForbidden, http.StatusForbidden, "forbidden", "Недостаточно прав."},
+	{domain.ErrOriginRequired, http.StatusForbidden, codeOriginForbidden, "Запрос без Origin отклонён."},
+	{domain.ErrCodeInvalid, http.StatusForbidden, "code_invalid", "Код неверный, просрочен или уже использован."},
+	{domain.ErrUserBlocked, http.StatusForbidden, "user_blocked", "Доступ заблокирован."},
+	{domain.ErrRegistrationClosed, http.StatusForbidden, "registration_closed", "Запросить доступ из приложения нельзя: попроси код у админа."},
+	{domain.ErrNotFound, http.StatusNotFound, codeNotFound, "Не найдено."},
+	{domain.ErrAlreadyDecided, http.StatusConflict, "already_decided", "По заявке уже принято решение."},
+	{domain.ErrCannotModifySelf, http.StatusConflict, "cannot_modify_self", "Свои роль и статус менять нельзя."},
+}
+
+// writeDomainError отвечает на ошибку сценария. Возвращает false, если ошибка не из домена
+// (тогда это внутренняя ошибка, её пишет в лог и превращает в 500 вызывающий код).
+func writeDomainError(w http.ResponseWriter, err error) bool {
+	var verr *domain.ValidationError
+	if errors.As(err, &verr) {
+		writeError(w, http.StatusBadRequest, codeValidation, "Некорректное поле "+verr.Field+".")
+		return true
+	}
+	var rerr *domain.RateLimitedError
+	if errors.As(err, &rerr) {
+		secs := int(math.Ceil(rerr.RetryAfter.Seconds()))
+		w.Header().Set("Retry-After", strconv.Itoa(max(secs, 1)))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "Слишком много попыток. Попробуй позже.")
+		return true
+	}
+	for _, d := range domainErrors {
+		if errors.Is(err, d.err) {
+			writeError(w, d.status, d.code, d.message)
+			return true
+		}
+	}
+	return false
+}
 
 type errorBody struct {
 	Error errorDetail `json:"error"`

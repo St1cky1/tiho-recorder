@@ -24,6 +24,13 @@ type Config struct {
 	RegistrationMode   domain.RegistrationMode // TIHO_REGISTRATION_MODE: closed, approval
 	MaxUploadBytes     int64                   // TIHO_MAX_UPLOAD_BYTES, лимит размера записи
 	MaxDurationSeconds int64                   // TIHO_MAX_DURATION_SECONDS, лимит длительности записи
+
+	AuthPepper      []byte        // TIHO_AUTH_PEPPER, обязателен, ≥32 байт: HMAC кодов входа и IP. Смена гасит выданные коды
+	SessionTTL      time.Duration // TIHO_SESSION_TTL, скользящий срок сеанса
+	CookieSecure    bool          // TIHO_COOKIE_SECURE, Secure у cookie админки; false только для локального HTTP
+	DefaultTimezone string        // TIHO_DEFAULT_TIMEZONE, часовой пояс новых пользователей (IANA)
+	DefaultLocale   string        // TIHO_DEFAULT_LOCALE
+	ModelPresets    []string      // TIHO_MODEL_PRESETS, пресеты моделей; первый — по умолчанию
 }
 
 // Load читает настройки через getenv и возвращает все ошибки сразу.
@@ -40,6 +47,18 @@ func Load(getenv func(string) string) (Config, error) {
 		RegistrationMode:   domain.RegistrationClosed,
 		MaxUploadBytes:     env.PositiveInt("TIHO_MAX_UPLOAD_BYTES", 100<<20),
 		MaxDurationSeconds: env.PositiveInt("TIHO_MAX_DURATION_SECONDS", 45*60),
+		AuthPepper:         env.Secret("TIHO_AUTH_PEPPER", 32),
+		SessionTTL:         env.Duration("TIHO_SESSION_TTL", 30*24*time.Hour),
+		CookieSecure:       env.Bool("TIHO_COOKIE_SECURE", true),
+		DefaultTimezone:    env.String("TIHO_DEFAULT_TIMEZONE", "Europe/Berlin"),
+		DefaultLocale:      env.String("TIHO_DEFAULT_LOCALE", "ru"),
+		ModelPresets:       env.List("TIHO_MODEL_PRESETS", "fast,smart"),
+	}
+	if err := domain.ValidateTimezone(cfg.DefaultTimezone); err != nil {
+		env.Fail("TIHO_DEFAULT_TIMEZONE", err)
+	}
+	if err := domain.ValidateLocale(cfg.DefaultLocale); err != nil {
+		env.Fail("TIHO_DEFAULT_LOCALE", err)
 	}
 	if s := env.String("TIHO_REGISTRATION_MODE", ""); s != "" {
 		m, err := domain.ParseRegistrationMode(s)

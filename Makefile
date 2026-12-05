@@ -3,9 +3,11 @@ COMPOSE := docker compose -f deploy/compose.yml
 TOOL    := go tool -modfile=tools/go.mod
 # Для `make run` и `make migrate`: api нативно, база из `make up`. Переопределяется окружением.
 export TIHO_DATABASE_URL ?= postgres://tiho:tiho-dev@localhost:5432/tiho?sslmode=disable
+export TIHO_AUTH_PEPPER  ?= local-dev-pepper-not-a-secret-0123456789
+export TIHO_COOKIE_SECURE ?= false
 
 .DEFAULT_GOAL := help
-.PHONY: help up down ps logs psql nuke stack run migrate test test-unit lint fmt gen build
+.PHONY: help up down ps logs psql nuke stack run migrate admin test test-unit lint fmt gen build
 
 help: ## Показать команды
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -47,6 +49,9 @@ run: ## Запустить api нативно (нужен make up)
 
 migrate: ## Миграции нативно: make migrate cmd=up|down|status (по умолчанию up)
 	cd backend && go run ./cmd/api migrate $(or $(cmd),up)
+
+admin: ## Админ нативно: make admin cmd="create-user -name Маша -role admin" (make admin — справка)
+	cd backend && go run ./cmd/api admin $(or $(cmd),help)
 
 test: ## Все тесты, включая интеграционные (нужен Docker)
 	cd backend && go test -race ./...

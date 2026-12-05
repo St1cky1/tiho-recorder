@@ -20,9 +20,11 @@ const ReadyPath = "/readyz"
 type Options struct {
 	Log            *slog.Logger
 	System         *usecase.System
+	Accounts       *usecase.Accounts
 	AllowedHosts   []string
 	RequestTimeout time.Duration
 	MaxBodyBytes   int64
+	CookieSecure   bool // Secure у cookie сеанса; выключается только для локальной разработки по HTTP
 }
 
 // NewRouter собирает HTTP-обработчик сервиса api.
@@ -43,15 +45,17 @@ func NewRouter(o Options) http.Handler {
 		writeError(w, http.StatusMethodNotAllowed, codeMethodNotAllowed, "Метод не поддерживается.")
 	})
 
-	h := &handlers{log: o.Log, system: o.System}
+	auth := &authenticator{accounts: o.Accounts, cookieSecure: o.CookieSecure}
+	h := &handlers{log: o.Log, system: o.System, accounts: o.Accounts, auth: auth}
 	r.Get(ReadyPath, h.ready)
 
 	strict := oapi.NewStrictHandlerWithOptions(h, nil, oapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  h.requestError,
 		ResponseErrorHandlerFunc: h.responseError,
 	})
+	// Авторизация навешана на маршруты контракта до разбора параметров и тела: без сеанса — сразу 401.
 	oapi.HandlerWithOptions(strict, oapi.ChiServerOptions{
-		BaseRouter:       r,
+		BaseRouter:       r.With(auth.middleware),
 		ErrorHandlerFunc: h.requestError,
 	})
 	return r
@@ -59,8 +63,10 @@ func NewRouter(o Options) http.Handler {
 
 // handlers реализует oapi.StrictServerInterface: по методу на операцию контракта.
 type handlers struct {
-	log    *slog.Logger
-	system *usecase.System
+	log      *slog.Logger
+	system   *usecase.System
+	accounts *usecase.Accounts
+	auth     *authenticator
 }
 
 var _ oapi.StrictServerInterface = (*handlers)(nil)
@@ -100,8 +106,12 @@ func (h *handlers) requestError(w http.ResponseWriter, _ *http.Request, err erro
 	writeError(w, http.StatusBadRequest, codeValidation, "Некорректный запрос.")
 }
 
-// responseError — обработчик вернул ошибку, которую не превратил в ответ контракта.
+// responseError — обработчик вернул ошибку. Ошибки сценариев становятся ответами контракта,
+// остальное — 500 с записью в лог (в тексте ошибок нет содержимого записей: это правило для всего кода).
 func (h *handlers) responseError(w http.ResponseWriter, r *http.Request, err error) {
+	if writeDomainError(w, err) {
+		return
+	}
 	h.log.LogAttrs(r.Context(), slog.LevelError, "handler error",
 		slog.String("request_id", RequestID(r.Context())),
 		slog.String("error", err.Error()),

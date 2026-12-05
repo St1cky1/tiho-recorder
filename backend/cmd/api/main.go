@@ -3,6 +3,7 @@
 //	api [serve]                    запустить HTTP-сервер
 //	api migrate up|down|status     управлять схемой базы
 //	api healthcheck                проверить готовность запущенного сервера (для Docker HEALTHCHECK)
+//	api admin ...                  управлять пользователями с сервера (api admin help)
 package main
 
 import (
@@ -16,8 +17,10 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // в distroless нет базы часовых поясов, а она нужна для проверки timezone пользователя
 
 	httpadapter "github.com/St1cky1/tiho-recorder/backend/internal/api/adapter/http"
+	pgrepo "github.com/St1cky1/tiho-recorder/backend/internal/api/adapter/postgres"
 	"github.com/St1cky1/tiho-recorder/backend/internal/api/config"
 	"github.com/St1cky1/tiho-recorder/backend/internal/api/usecase"
 	"github.com/St1cky1/tiho-recorder/backend/internal/platform/logger"
@@ -29,7 +32,7 @@ import (
 // version задаётся при сборке: -ldflags "-X main.version=v1.2.3".
 var version = "dev"
 
-const usage = `usage: api [serve | migrate up|down|status | healthcheck]`
+const usage = `usage: api [serve | migrate up|down|status | healthcheck | admin ...]`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -57,6 +60,8 @@ func run(args []string) error {
 		return runMigrate(ctx, cfg, args)
 	case "healthcheck":
 		return healthcheck(ctx, cfg)
+	case "admin":
+		return runAdmin(ctx, cfg, args, os.Stdout)
 	default:
 		return errors.New(usage)
 	}
@@ -75,14 +80,22 @@ func serve(ctx context.Context, cfg config.Config) error {
 		MaxUploadBytes:     cfg.MaxUploadBytes,
 		MaxDurationSeconds: cfg.MaxDurationSeconds,
 	})
+	accounts, err := newAccounts(cfg, pgrepo.New(pool))
+	if err != nil {
+		return err
+	}
+	go cleanupLoop(ctx, log, accounts)
+
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpadapter.NewRouter(httpadapter.Options{
 			Log:            log,
 			System:         system,
+			Accounts:       accounts,
 			AllowedHosts:   cfg.AllowedHosts,
 			RequestTimeout: cfg.RequestTimeout,
 			MaxBodyBytes:   cfg.MaxBodyBytes,
+			CookieSecure:   cfg.CookieSecure,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       cfg.RequestTimeout,
@@ -173,4 +186,36 @@ func healthcheck(ctx context.Context, cfg config.Config) error {
 		return fmt.Errorf("not ready: HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+func newAccounts(cfg config.Config, repo usecase.Repo) (*usecase.Accounts, error) {
+	return usecase.NewAccounts(repo, usecase.AccountsConfig{
+		RegistrationMode: cfg.RegistrationMode,
+		SessionTTL:       cfg.SessionTTL,
+		DefaultTimezone:  cfg.DefaultTimezone,
+		DefaultLocale:    cfg.DefaultLocale,
+		ModelPresets:     cfg.ModelPresets,
+		Pepper:           cfg.AuthPepper,
+	}, nil)
+}
+
+// cleanupLoop раз в 10 минут удаляет устаревшие попытки входа, коды и сеансы.
+// Несколько копий api могут делать это одновременно: удаление идемпотентно.
+func cleanupLoop(ctx context.Context, log *slog.Logger, accounts *usecase.Accounts) {
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	for {
+		n, err := accounts.Cleanup(ctx)
+		switch {
+		case err != nil && ctx.Err() == nil:
+			log.Warn("auth cleanup failed", slog.String("error", err.Error()))
+		case n > 0:
+			log.Info("auth cleanup", slog.Int64("deleted", n))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }

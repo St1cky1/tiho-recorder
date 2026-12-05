@@ -40,6 +40,7 @@ jobs:
       - name: generated code is up to date
         run: |
           go generate ./...
+          go tool -modfile=tools/go.mod sqlc diff
           git diff --exit-code -- . || { echo "::error::run 'make gen' and commit the result"; exit 1; }
 
   test:

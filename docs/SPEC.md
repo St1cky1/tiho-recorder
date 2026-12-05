@@ -26,7 +26,7 @@
 пользователя. Пользователь подтверждает → телефон ставит **локальное** уведомление (без серверных пушей).
 
 **Пользователи.** Закрытая группа тестеров. Вход по одноразовому коду приглашения (8 цифр) или по заявке
-с одобрением админа. Открытой регистрации нет.
+с одобрением админа. Открытой регистрации нет. Первый админ заводится с сервера: `api admin create-user -role admin`.
 
 ## Ограничения
 
@@ -76,9 +76,11 @@ contracts/openapi.yaml   публичный REST-контракт (источн�
 deploy/                  Docker Compose, конфиги инфраструктуры
 docs/                    SPEC, PROGRESS, дизайн
 backend/                 один Go-модуль github.com/St1cky1/tiho-recorder/backend
-  cmd/{api,pipeline,notifier,tiho}       main: только связывание; api serve | migrate | healthcheck
+  cmd/{api,pipeline,notifier}            main: только связывание; api serve | migrate | healthcheck | admin
   internal/<service>/{domain,usecase,adapter/...}, internal/<service>/config
   internal/<service>/adapter/http/oapi   сгенерировано из contracts/openapi.yaml (make gen)
+  internal/<service>/adapter/postgres    реализация портов; db/ — сгенерировано sqlc из queries/
+  internal/<service>/testenv             Postgres для тестов: контейнер на прогон, база на тест
   internal/platform/                     общее: разбор env, логгер, пул Postgres, миграции
   migrations/                            SQL goose, встроены в бинарник; схема для sqlc
   tools/go.mod                           закреплённые версии oapi-codegen, sqlc, golangci-lint (go tool)
@@ -125,3 +127,7 @@ mobile/                  Expo / React Native, TypeScript
 | 2026-12-05 | SeaweedFS вместо MinIO локально. Мудборд принят, шрифт Manrope. |
 | 2026-12-05 | oapi-codegen (strict server под chi) с шага 2: генерируются только реализованные операции (`include-operation-ids`), контракт 3.1 читается. Инструменты закреплены в `backend/tools/go.mod` и вызываются через `go tool`, одинаково локально и в CI. |
 | 2026-12-05 | `GET /api/v1/health` не трогает базу (жив ли процесс); готовность с проверкой Postgres — служебный `/readyz` вне контракта, его использует Docker healthcheck. Миграции — отдельный одноразовый контейнер перед api. Образ — distroless static, nonroot. |
+| 2026-12-05 | CLI админа — подкоманда `api admin` того же бинарника (вместо отдельного `cmd/tiho`): тот же образ, конфиг и usecase, в контейнере `service admin ...`. |
+| 2026-12-05 | Авторизация: токен — 256 бит, в базе SHA-256; код из 8 цифр — HMAC-SHA256 с перцем `TIHO_AUTH_PEPPER`; IP для лимитов хранится только как HMAC и удаляется через сутки. Отозванные сеансы остаются строкой (`401 session_revoked`), уборка удаляет их через 30 дней. Сессия продлевается не чаще раза в минуту. |
+| 2026-12-05 | Авторизация проверяется по шаблону маршрута с запретом по умолчанию: публичны только 4 ручки. Cookie-запросы, меняющие данные, обязаны нести `Origin`. Валидация полей — в `domain` (strict-сервер oapi-codegen её не делает), ошибки сценариев переводятся в коды контракта в одном месте. |
+| 2026-12-05 | Сценарии тестируются на настоящем Postgres (база на тест из мигрированного шаблона), а не на фейках репозитория: проверяются и SQL, и логика, фейк на 25 методов не нужно поддерживать. |

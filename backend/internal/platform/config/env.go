@@ -107,3 +107,40 @@ func (e *Env) Hosts(key, def string) []string {
 	}
 	return out
 }
+
+// Bool разбирает true/false (а также 1/0).
+func (e *Env) Bool(key string, def bool) bool {
+	s := e.String(key, "")
+	if s == "" {
+		return def
+	}
+	b, err := strconv.ParseBool(s)
+	if err != nil {
+		e.errs = append(e.errs, fmt.Errorf("%s: want true or false, got %q", key, s))
+		return def
+	}
+	return b
+}
+
+// List разбирает непустой список через запятую, без пустых элементов.
+func (e *Env) List(key, def string) []string {
+	var out []string
+	for v := range strings.SplitSeq(e.String(key, def), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	if len(out) == 0 {
+		e.errs = append(e.errs, fmt.Errorf("%s must list at least one value", key))
+	}
+	return out
+}
+
+// Secret читает обязательный секрет не короче minLen байт. Значение в ошибки не попадает.
+func (e *Env) Secret(key string, minLen int) []byte {
+	v := e.Required(key)
+	if v != "" && len(v) < minLen {
+		e.errs = append(e.errs, fmt.Errorf("%s must be at least %d bytes", key, minLen))
+	}
+	return []byte(v)
+}
