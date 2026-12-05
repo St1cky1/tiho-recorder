@@ -61,6 +61,10 @@ func toRecording(r db.Recording) domain.Recording {
 		RecordedAt:      r.RecordedAt,
 		ModelPreset:     r.ModelPreset,
 		S3Key:           r.S3Key,
+		Progress:        r.Progress,
+		PlaybackKey:     r.PlaybackKey,
+		PlaybackBytes:   r.PlaybackBytes,
+		Peaks:           r.Peaks,
 		ErrorCode:       r.ErrorCode,
 		ErrorMessage:    r.ErrorMessage,
 		CreatedAt:       r.CreatedAt,
@@ -251,17 +255,22 @@ func (r *Recordings) ListRecordings(ctx context.Context, f usecase.RecordingFilt
 
 func (r *Recordings) SaveRecording(ctx context.Context, rec domain.Recording) (domain.Recording, error) {
 	row, err := r.q.SaveRecording(ctx, db.SaveRecordingParams{
-		ID:             rec.ID,
-		Status:         string(rec.Status),
-		Version:        int32(rec.Version), //nolint:gosec // версия растёт по единице
-		Title:          rec.Title,
-		TitleManual:    rec.TitleManual,
-		Category:       rec.Category,
-		CategoryManual: rec.CategoryManual,
-		Favorite:       rec.Favorite,
-		ErrorCode:      rec.ErrorCode,
-		ErrorMessage:   rec.ErrorMessage,
-		DeletedAt:      rec.DeletedAt,
+		ID:              rec.ID,
+		Status:          string(rec.Status),
+		Version:         int32(rec.Version), //nolint:gosec // версия растёт по единице
+		Title:           rec.Title,
+		TitleManual:     rec.TitleManual,
+		Category:        rec.Category,
+		CategoryManual:  rec.CategoryManual,
+		Favorite:        rec.Favorite,
+		ErrorCode:       rec.ErrorCode,
+		ErrorMessage:    rec.ErrorMessage,
+		DeletedAt:       rec.DeletedAt,
+		DurationSeconds: rec.DurationSeconds,
+		Progress:        rec.Progress,
+		PlaybackKey:     rec.PlaybackKey,
+		PlaybackBytes:   rec.PlaybackBytes,
+		Peaks:           nonNil(rec.Peaks),
 	})
 	if err != nil {
 		return domain.Recording{}, notFound(err)
@@ -291,6 +300,77 @@ func (r *Recordings) EnqueueEvent(ctx context.Context, topic string, payload any
 		return fmt.Errorf("encode event: %w", err)
 	}
 	return r.q.InsertOutbox(ctx, db.InsertOutboxParams{Topic: topic, Payload: body})
+}
+
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+func (r *Recordings) LockStalledTranscriptions(ctx context.Context, before time.Time, limit int) ([]domain.Recording, error) {
+	rows, err := r.q.LockStalledTranscriptions(ctx, db.LockStalledTranscriptionsParams{UpdatedAt: before, Limit: int32(min(limit, 1000))}) //nolint:gosec // ограничено выше
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Recording, len(rows))
+	for i, row := range rows {
+		out[i] = toRecording(row)
+	}
+	return out, nil
+}
+
+// ─── расшифровки
+
+type segmentJSON struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Text  string  `json:"text"`
+}
+
+func (r *Recordings) SaveTranscript(ctx context.Context, t domain.Transcript) error {
+	segs := make([]segmentJSON, len(t.Segments))
+	for i, s := range t.Segments {
+		segs[i] = segmentJSON(s)
+	}
+	body, err := json.Marshal(segs)
+	if err != nil {
+		return fmt.Errorf("encode segments: %w", err)
+	}
+	return r.q.UpsertTranscript(ctx, db.UpsertTranscriptParams{
+		RecordingID: t.RecordingID, Text: t.Text, Language: t.Language, Model: t.Model, Segments: body,
+	})
+}
+
+func (r *Recordings) GetTranscript(ctx context.Context, recordingID uuid.UUID) (domain.Transcript, error) {
+	row, err := r.q.GetTranscript(ctx, recordingID)
+	if err != nil {
+		return domain.Transcript{}, notFound(err)
+	}
+	var segs []segmentJSON
+	if err := json.Unmarshal(row.Segments, &segs); err != nil {
+		return domain.Transcript{}, fmt.Errorf("decode segments: %w", err)
+	}
+	out := domain.Transcript{
+		RecordingID: row.RecordingID, Text: row.Text, Language: row.Language, Model: row.Model,
+		Segments: make([]domain.Segment, len(segs)), CreatedAt: row.CreatedAt,
+	}
+	for i, s := range segs {
+		out.Segments[i] = domain.Segment(s)
+	}
+	return out, nil
+}
+
+// ─── inbox
+
+func (r *Recordings) MarkProcessed(ctx context.Context, messageID, topic string) (bool, error) {
+	n, err := r.q.InsertInbox(ctx, db.InsertInboxParams{MessageID: messageID, Topic: topic})
+	return n == 1, err
+}
+
+func (r *Recordings) DeleteProcessed(ctx context.Context, before time.Time) (int64, error) {
+	return r.q.DeleteOldInbox(ctx, before)
 }
 
 // ─── outbox

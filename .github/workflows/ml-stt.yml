@@ -1,0 +1,46 @@
+name: ml-stt
+
+on:
+  pull_request:
+    paths: ["ml/stt/**", "proto/**", ".github/workflows/ml-stt.yml"]
+  push:
+    branches: [main]
+    paths: ["ml/stt/**", "proto/**", ".github/workflows/ml-stt.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ml-stt-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: ml/stt
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ml/stt/pyproject.toml
+      # Без движка (faster-whisper): тесты проверяют протокол на фейковой модели.
+      - name: install
+        run: pip install -e '.[dev]'
+      - name: generated code is up to date
+        run: |
+          python -m grpc_tools.protoc -I ../../proto --python_out=. --pyi_out=. --grpc_python_out=. ../../proto/stt/v1/stt.proto
+          git diff --exit-code -- . || { echo "::error::run 'make stt-gen' and commit the result"; exit 1; }
+      - name: pytest
+        run: python -m pytest -q
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: docker build
+        run: docker build -t tiho-stt:ci .

@@ -78,6 +78,10 @@ type Recording struct {
 	RecordedAt      *time.Time
 	ModelPreset     string
 	S3Key           string
+	Progress        *float32 // доля распознанного аудио, пока идёт распознавание
+	PlaybackKey     *string  // копия для плеера (AAC в M4A), когда pipeline её сделал
+	PlaybackBytes   *int64
+	Peaks           []float32 // до 80 значений громкости для волны
 	ErrorCode       *string
 	ErrorMessage    *string
 	CreatedAt       time.Time
@@ -95,6 +99,7 @@ func (r *Recording) Cancel() error {
 	}
 	r.Status = StatusCanceled
 	r.Version++
+	r.Progress = nil
 	return nil
 }
 
@@ -105,6 +110,7 @@ func (r *Recording) Retry() error {
 	}
 	r.Status = StatusQueued
 	r.Version++
+	r.Progress = nil
 	r.ErrorCode, r.ErrorMessage = nil, nil
 	return nil
 }

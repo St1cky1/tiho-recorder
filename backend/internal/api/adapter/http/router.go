@@ -49,6 +49,7 @@ func NewRouter(o Options) http.Handler {
 	auth := &authenticator{accounts: o.Accounts, cookieSecure: o.CookieSecure}
 	h := &handlers{log: o.Log, system: o.System, accounts: o.Accounts, recordings: o.Recordings, auth: auth}
 	r.Get(ReadyPath, h.ready)
+	r.With(auth.middleware).Get(PlaybackPath, h.playback)
 
 	strict := oapi.NewStrictHandlerWithOptions(h, nil, oapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  h.requestError,

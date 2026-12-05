@@ -30,13 +30,14 @@ type recEnv struct {
 	pool    *pgxpool.Pool
 	store   *pgrepo.Recordings
 	objects *s3store.Store
+	s3cfg   s3store.Config
 	r       *usecase.Recordings
 }
 
 func newRecEnv(t *testing.T) *recEnv {
 	t.Helper()
 	pool := testenv.Postgres(t)
-	objects, _ := testenv.S3(t)
+	objects, s3cfg := testenv.S3(t)
 	clk := &clock{t: time.Now().UTC()}
 	a, err := usecase.NewAccounts(pgrepo.New(pool), usecase.AccountsConfig{
 		RegistrationMode: domain.RegistrationClosed,
@@ -57,7 +58,7 @@ func newRecEnv(t *testing.T) *recEnv {
 		PartURLTTL:   time.Hour,
 		GetURLTTL:    5 * time.Minute,
 	}, clk.Now)
-	return &recEnv{env: &env{a: a, clock: clk, ctx: t.Context()}, pool: pool, store: store, objects: objects, r: r}
+	return &recEnv{env: &env{a: a, clock: clk, ctx: t.Context()}, pool: pool, store: store, objects: objects, s3cfg: s3cfg, r: r}
 }
 
 func (e *recEnv) principal(t *testing.T, name string) domain.Principal {

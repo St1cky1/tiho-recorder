@@ -1,0 +1,27 @@
+# Тихо · сервис распознавания речи (gRPC, контракт proto/stt/v1).
+# Установка: make stt-setup (venv в ml/stt/.venv). Запуск: make stt-run. Тесты: make stt-test.
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tiho-stt"
+version = "0.1.0"
+description = "Тихо: распознавание русской речи по gRPC"
+requires-python = ">=3.10"
+dependencies = [
+    "grpcio==1.86.0",
+    "protobuf>=7.35.1,<8",
+    "numpy>=2.0,<3",
+]
+
+[project.optional-dependencies]
+# Движок по умолчанию. Отдельно: тестам и генерации кода модели не нужны.
+whisper = ["faster-whisper==1.2.1"]
+dev = ["grpcio-tools==1.86.0", "pytest==9.2.0"]
+
+[tool.setuptools.packages.find]
+include = ["tiho_stt*", "stt*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

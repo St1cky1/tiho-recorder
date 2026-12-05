@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"io"
 	"time"
 
 	"github.com/google/uuid"
@@ -55,6 +56,16 @@ type RecordingStore interface {
 
 	// EnqueueEvent пишет событие в outbox в текущей транзакции.
 	EnqueueEvent(ctx context.Context, topic string, payload any) error
+
+	// LockStalledTranscriptions блокирует записи в transcribing, не менявшиеся с before.
+	LockStalledTranscriptions(ctx context.Context, before time.Time, limit int) ([]domain.Recording, error)
+	SaveTranscript(ctx context.Context, t domain.Transcript) error
+	// GetTranscript возвращает domain.ErrNotFound, если расшифровки нет.
+	GetTranscript(ctx context.Context, recordingID uuid.UUID) (domain.Transcript, error)
+
+	// MarkProcessed отмечает событие в inbox; false — оно уже было обработано.
+	MarkProcessed(ctx context.Context, messageID, topic string) (bool, error)
+	DeleteProcessed(ctx context.Context, before time.Time) (int64, error)
 }
 
 // UploadedPart — часть, которую S3 уже принял.
@@ -77,6 +88,10 @@ type ObjectStore interface {
 	AbortMultipart(ctx context.Context, key, uploadID string) error
 	// ObjectSize возвращает domain.ErrNotFound, если объекта нет.
 	ObjectSize(ctx context.Context, key string) (int64, error)
+	// Read читает объект целиком, не больше maxBytes; domain.ErrNotFound, если объекта нет.
+	Read(ctx context.Context, key string, maxBytes int64) ([]byte, error)
+	// OpenRange открывает length байт объекта начиная с offset; domain.ErrNotFound, если объекта нет.
+	OpenRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error)
 	// PresignGet — ссылка на скачивание; filename уходит в Content-Disposition ответа S3.
 	PresignGet(ctx context.Context, key, filename string, ttl time.Duration) (string, error)
 	DeletePrefix(ctx context.Context, prefix string) error

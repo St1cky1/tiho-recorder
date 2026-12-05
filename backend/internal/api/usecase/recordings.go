@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -42,9 +43,9 @@ func NewRecordings(store RecordingStore, objects ObjectStore, cfg RecordingsConf
 
 func (r *Recordings) clock() time.Time { return r.now().UTC().Truncate(time.Microsecond) }
 
-// objectPrefix — все файлы записи (исходник, позже копия для плеера). Имени файла пользователя в ключе нет.
+// objectPrefix — все файлы записи: исходник и то, что сделал pipeline. Имени файла пользователя в ключе нет.
 func objectPrefix(userID, recordingID uuid.UUID) string {
-	return fmt.Sprintf("users/%s/recordings/%s/", userID, recordingID)
+	return events.RecordingPrefix(userID, recordingID)
 }
 
 // UploadView — загрузка, как её видит клиент.
@@ -434,13 +435,31 @@ func decodeCursor(s string) (RecordingCursor, error) {
 	return RecordingCursor{CreatedAt: time.UnixMicro(micros).UTC(), ID: uid}, nil
 }
 
-// Get — запись пользователя; чужая даёт ErrNotFound.
-func (r *Recordings) Get(ctx context.Context, p domain.Principal, id uuid.UUID) (domain.Recording, error) {
-	return r.store.GetRecording(ctx, p.UserID, id)
+// Get — запись пользователя с расшифровкой; чужая даёт ErrNotFound.
+func (r *Recordings) Get(ctx context.Context, p domain.Principal, id uuid.UUID) (domain.RecordingDetail, error) {
+	rec, err := r.store.GetRecording(ctx, p.UserID, id)
+	if err != nil {
+		return domain.RecordingDetail{}, err
+	}
+	return r.detail(ctx, rec)
+}
+
+// detail дополняет запись расшифровкой: каждый ответ с RecordingDetail несёт её целиком,
+// чтобы клиент мог заменить карточку ответом на любое действие.
+func (r *Recordings) detail(ctx context.Context, rec domain.Recording) (domain.RecordingDetail, error) {
+	d := domain.RecordingDetail{Recording: rec}
+	t, err := r.store.GetTranscript(ctx, rec.ID)
+	switch {
+	case err == nil:
+		d.Transcript = &t
+	case !errors.Is(err, domain.ErrNotFound):
+		return domain.RecordingDetail{}, err
+	}
+	return d, nil
 }
 
 // change применяет fn к записи под блокировкой строки и сохраняет результат.
-func (r *Recordings) change(ctx context.Context, p domain.Principal, id uuid.UUID, fn func(s RecordingStore, rec *domain.Recording) error) (domain.Recording, error) {
+func (r *Recordings) change(ctx context.Context, p domain.Principal, id uuid.UUID, fn func(s RecordingStore, rec *domain.Recording) error) (domain.RecordingDetail, error) {
 	var out domain.Recording
 	err := r.store.InTx(ctx, func(s RecordingStore) error {
 		rec, err := s.GetRecordingForUpdate(ctx, p.UserID, id)
@@ -453,31 +472,34 @@ func (r *Recordings) change(ctx context.Context, p domain.Principal, id uuid.UUI
 		out, err = s.SaveRecording(ctx, rec)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return domain.RecordingDetail{}, err
+	}
+	return r.detail(ctx, out)
 }
 
 // Patch — ручные название, категория, избранное.
-func (r *Recordings) Patch(ctx context.Context, p domain.Principal, id uuid.UUID, patch domain.RecordingPatch) (domain.Recording, error) {
+func (r *Recordings) Patch(ctx context.Context, p domain.Principal, id uuid.UUID, patch domain.RecordingPatch) (domain.RecordingDetail, error) {
 	return r.change(ctx, p, id, func(_ RecordingStore, rec *domain.Recording) error { return rec.Apply(patch) })
 }
 
 // Trash — в корзину; активная обработка отменяется.
-func (r *Recordings) Trash(ctx context.Context, p domain.Principal, id uuid.UUID) (domain.Recording, error) {
+func (r *Recordings) Trash(ctx context.Context, p domain.Principal, id uuid.UUID) (domain.RecordingDetail, error) {
 	return r.change(ctx, p, id, func(_ RecordingStore, rec *domain.Recording) error { return rec.Trash(r.clock()) })
 }
 
 // Restore — из корзины.
-func (r *Recordings) Restore(ctx context.Context, p domain.Principal, id uuid.UUID) (domain.Recording, error) {
+func (r *Recordings) Restore(ctx context.Context, p domain.Principal, id uuid.UUID) (domain.RecordingDetail, error) {
 	return r.change(ctx, p, id, func(_ RecordingStore, rec *domain.Recording) error { return rec.Restore() })
 }
 
 // Cancel — остановить обработку.
-func (r *Recordings) Cancel(ctx context.Context, p domain.Principal, id uuid.UUID) (domain.Recording, error) {
+func (r *Recordings) Cancel(ctx context.Context, p domain.Principal, id uuid.UUID) (domain.RecordingDetail, error) {
 	return r.change(ctx, p, id, func(_ RecordingStore, rec *domain.Recording) error { return rec.Cancel() })
 }
 
 // Retry — повторить обработку после ошибки или отмены. Событие уходит в outbox в той же транзакции.
-func (r *Recordings) Retry(ctx context.Context, p domain.Principal, id uuid.UUID) (domain.Recording, error) {
+func (r *Recordings) Retry(ctx context.Context, p domain.Principal, id uuid.UUID) (domain.RecordingDetail, error) {
 	return r.change(ctx, p, id, func(s RecordingStore, rec *domain.Recording) error {
 		if err := rec.Retry(); err != nil {
 			return err
@@ -509,6 +531,29 @@ func (r *Recordings) OriginalURL(ctx context.Context, p domain.Principal, id uui
 		return "", err
 	}
 	return r.objects.PresignGet(ctx, rec.S3Key, rec.Filename, r.cfg.GetURLTTL)
+}
+
+// PlaybackFile — копия записи для плеера в S3.
+type PlaybackFile struct {
+	Key  string
+	Size int64
+}
+
+// Playback — копия для плеера; ErrNotFound, пока pipeline её не сделал.
+func (r *Recordings) Playback(ctx context.Context, p domain.Principal, id uuid.UUID) (PlaybackFile, error) {
+	rec, err := r.store.GetRecording(ctx, p.UserID, id)
+	if err != nil {
+		return PlaybackFile{}, err
+	}
+	if rec.PlaybackKey == nil || rec.PlaybackBytes == nil {
+		return PlaybackFile{}, domain.ErrNotFound
+	}
+	return PlaybackFile{Key: *rec.PlaybackKey, Size: *rec.PlaybackBytes}, nil
+}
+
+// OpenPlayback открывает диапазон копии для плеера (поток из S3; закрывает вызывающий).
+func (r *Recordings) OpenPlayback(ctx context.Context, f PlaybackFile, offset, length int64) (io.ReadCloser, error) {
+	return r.objects.OpenRange(ctx, f.Key, offset, length)
 }
 
 // CleanupUploads отменяет просроченные загрузки (с частями в S3) и удаляет закрытые старше недели.

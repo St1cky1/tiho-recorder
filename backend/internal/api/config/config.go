@@ -41,6 +41,9 @@ type Config struct {
 	UploadTTL        time.Duration // TIHO_UPLOAD_TTL, сколько живёт незавершённая загрузка
 
 	RabbitMQURL string // TIHO_RABBITMQ_URL, обязателен; содержит пароль, не логируется
+
+	STTStallTimeout time.Duration // TIHO_STT_STALL_TIMEOUT, через сколько без прогресса распознавание считается зависшим
+	EventAttempts   int           // TIHO_EVENT_ATTEMPTS, попыток обработать событие конвейера до DLQ
 }
 
 // Load читает настройки через getenv и возвращает все ошибки сразу.
@@ -70,6 +73,8 @@ func Load(getenv func(string) string) (Config, error) {
 		S3SecretKey:        env.Required("TIHO_S3_SECRET_KEY"),
 		UploadTTL:          env.Duration("TIHO_UPLOAD_TTL", 24*time.Hour),
 		RabbitMQURL:        env.Required("TIHO_RABBITMQ_URL"),
+		STTStallTimeout:    env.Duration("TIHO_STT_STALL_TIMEOUT", 30*time.Minute),
+		EventAttempts:      int(min(env.PositiveInt("TIHO_EVENT_ATTEMPTS", 10), 100)),
 	}
 	cfg.S3PublicEndpoint = env.String("TIHO_S3_PUBLIC_ENDPOINT", cfg.S3Endpoint)
 	if err := domain.ValidateTimezone(cfg.DefaultTimezone); err != nil {

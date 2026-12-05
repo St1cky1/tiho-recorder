@@ -2,10 +2,10 @@ name: backend
 
 on:
   pull_request:
-    paths: ["backend/**", "contracts/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "contracts/**", "proto/**", ".github/workflows/backend.yml"]
   push:
     branches: [main]
-    paths: ["backend/**", "contracts/**", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "contracts/**", "proto/**", ".github/workflows/backend.yml"]
 
 permissions:
   contents: read
@@ -33,6 +33,8 @@ jobs:
         run: go vet ./...
       - name: golangci-lint
         run: go tool -modfile=tools/go.mod golangci-lint run ./...
+      - name: buf lint
+        run: go tool -modfile=tools/go.mod buf lint ../proto
       - name: go.mod is tidy
         run: |
           go mod tidy -diff
@@ -41,6 +43,7 @@ jobs:
         run: |
           go generate ./...
           go tool -modfile=tools/go.mod sqlc diff
+          go tool -modfile=tools/go.mod buf generate ../proto --template buf.gen.yaml
           git diff --exit-code -- . || { echo "::error::run 'make gen' and commit the result"; exit 1; }
 
   test:
@@ -51,6 +54,9 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      # Конвейер вызывает настоящий ffmpeg; без него тесты в CI падают, а не пропускаются.
+      - name: install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
       # На ubuntu-latest Docker уже есть: интеграционные тесты поднимают Postgres через testcontainers.
       - name: go test
         run: go test -race -count=1 ./...
@@ -59,5 +65,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: docker build
-        run: docker build --build-arg SERVICE=api -t tiho-api:ci .
+      - name: docker build api
+        run: docker build --target api -t tiho-api:ci .
+      - name: docker build pipeline
+        run: docker build --target pipeline -t tiho-pipeline:ci .

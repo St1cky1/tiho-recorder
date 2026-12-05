@@ -75,15 +75,16 @@ services:
         fi
     restart: "no"
 
-  # ─── Сервисы «Тихо». Запуск: `make stack` (инфраструктура + api в контейнерах).
-  # Для разработки удобнее `make up` + `make run` (api нативно, без пересборки образа).
+  # ─── Сервисы «Тихо». Запуск: `make stack` (инфраструктура + api + pipeline в контейнерах).
+  # Для разработки удобнее `make up` + `make run` / `make run-pipeline` (нативно, без пересборки образов).
+  # Распознавание речи (ml/stt) локально запускается нативно на Mac: `make stt-run` (Docker не видит GPU,
+  # а нативный процесс быстрее). Контейнер pipeline ходит к нему через host.docker.internal.
 
   # Одноразово применяет миграции и завершается; api стартует только после успеха.
   api-migrate:
     build: &api-build
       context: ../backend
-      args:
-        SERVICE: api
+      target: api
     image: tiho-api:dev
     command: ["migrate", "up"]
     environment: &api-env
@@ -104,6 +105,7 @@ services:
       TIHO_S3_ACCESS_KEY: tiho-dev-access-key
       TIHO_S3_SECRET_KEY: tiho-dev-secret-key-local-only
       TIHO_RABBITMQ_URL: amqp://${RABBITMQ_USER:-tiho}:${RABBITMQ_PASSWORD:-tiho-dev}@rabbitmq:5672/
+      TIHO_MAX_DURATION_SECONDS: ${TIHO_MAX_DURATION_SECONDS:-2700}
     depends_on:
       postgres:
         condition: service_healthy
@@ -132,7 +134,55 @@ services:
     stop_grace_period: 20s
     restart: unless-stopped
 
+  # Конвейер: stt.requested → ffmpeg → распознавание (gRPC) → результаты в S3 → события для api.
+  pipeline:
+    build:
+      context: ../backend
+      target: pipeline
+    image: tiho-pipeline:dev
+    environment:
+      TIHO_LOG_LEVEL: ${TIHO_LOG_LEVEL:-info}
+      TIHO_RABBITMQ_URL: amqp://${RABBITMQ_USER:-tiho}:${RABBITMQ_PASSWORD:-tiho-dev}@rabbitmq:5672/
+      TIHO_S3_ENDPOINT: http://seaweedfs:8333
+      TIHO_S3_BUCKET: ${S3_BUCKET:-tiho-recordings}
+      TIHO_S3_ACCESS_KEY: tiho-dev-access-key
+      TIHO_S3_SECRET_KEY: tiho-dev-secret-key-local-only
+      # Нативный `make stt-run` на Mac; контейнер `stt` (профиль stt) — stt:50051.
+      TIHO_STT_ADDR: ${TIHO_STT_ADDR:-host.docker.internal:50051}
+      TIHO_MAX_DURATION_SECONDS: ${TIHO_MAX_DURATION_SECONDS:-2700}
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # на Linux; Docker Desktop знает это имя сам
+    depends_on:
+      seaweedfs-init:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/service", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    # Начатая запись при остановке возвращается в очередь; дольше ждать нет смысла.
+    stop_grace_period: 20s
+    restart: unless-stopped
+
+  # Распознавание в контейнере на CPU — как на сервере. Локально медленнее нативного: включается явно,
+  # `docker compose --profile stt up -d stt` и TIHO_STT_ADDR=stt:50051 для pipeline.
+  stt:
+    profiles: ["stt"]
+    build: ../ml/stt
+    image: tiho-stt:dev
+    environment:
+      TIHO_STT_MODEL: ${TIHO_STT_MODEL:-large-v3-turbo}
+      TIHO_LOG_LEVEL: ${TIHO_LOG_LEVEL:-info}
+    volumes:
+      - stt-models:/models
+    stop_grace_period: 40s
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   rabbitmq-data:
   seaweedfs-data:
+  stt-models:
