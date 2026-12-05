@@ -243,6 +243,24 @@ func (q *Queries) DeleteRecording(ctx context.Context, arg DeleteRecordingParams
 	return result.RowsAffected(), nil
 }
 
+const deleteRecordingIdeas = `-- name: DeleteRecordingIdeas :exec
+DELETE FROM ideas WHERE recording_id = $1
+`
+
+func (q *Queries) DeleteRecordingIdeas(ctx context.Context, recordingID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRecordingIdeas, recordingID)
+	return err
+}
+
+const deleteTasks = `-- name: DeleteTasks :exec
+DELETE FROM tasks WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) DeleteTasks(ctx context.Context, ids []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteTasks, ids)
+	return err
+}
+
 const deleteUploadsForRecording = `-- name: DeleteUploadsForRecording :exec
 DELETE FROM uploads WHERE recording_id = $1 AND user_id = $2
 `
@@ -298,6 +316,27 @@ func (q *Queries) FindRecordingBySHA256(ctx context.Context, arg FindRecordingBy
 		&i.PlaybackKey,
 		&i.PlaybackBytes,
 		&i.Peaks,
+	)
+	return i, err
+}
+
+const getAnalysis = `-- name: GetAnalysis :one
+SELECT recording_id, title, category, summary, key_points, uncertainties, model, model_preset, created_at FROM analyses WHERE recording_id = $1
+`
+
+func (q *Queries) GetAnalysis(ctx context.Context, recordingID uuid.UUID) (Analysis, error) {
+	row := q.db.QueryRow(ctx, getAnalysis, recordingID)
+	var i Analysis
+	err := row.Scan(
+		&i.RecordingID,
+		&i.Title,
+		&i.Category,
+		&i.Summary,
+		&i.KeyPoints,
+		&i.Uncertainties,
+		&i.Model,
+		&i.ModelPreset,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -390,8 +429,59 @@ func (q *Queries) GetRecordingForUpdate(ctx context.Context, arg GetRecordingFor
 	return i, err
 }
 
+const getTaskForUpdate = `-- name: GetTaskForUpdate :one
+SELECT t.id, t.recording_id, t.user_id, t.text, t.evidence, t.due_hint, t.due_at, t.due_has_time, t.segment_start, t.status, t.edited, t.created_at, t.updated_at, r.title AS recording_title FROM tasks t JOIN recordings r ON r.id = t.recording_id
+WHERE t.id = $1 AND t.user_id = $2 AND r.deleted_at IS NULL
+FOR UPDATE OF t
+`
+
+type GetTaskForUpdateParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+type GetTaskForUpdateRow struct {
+	ID             uuid.UUID
+	RecordingID    uuid.UUID
+	UserID         uuid.UUID
+	Text           string
+	Evidence       string
+	DueHint        string
+	DueAt          *time.Time
+	DueHasTime     bool
+	SegmentStart   *float32
+	Status         string
+	Edited         bool
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	RecordingTitle string
+}
+
+// Задача пользователя (запись не в корзине).
+func (q *Queries) GetTaskForUpdate(ctx context.Context, arg GetTaskForUpdateParams) (GetTaskForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getTaskForUpdate, arg.ID, arg.UserID)
+	var i GetTaskForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.RecordingID,
+		&i.UserID,
+		&i.Text,
+		&i.Evidence,
+		&i.DueHint,
+		&i.DueAt,
+		&i.DueHasTime,
+		&i.SegmentStart,
+		&i.Status,
+		&i.Edited,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RecordingTitle,
+	)
+	return i, err
+}
+
 const getTranscript = `-- name: GetTranscript :one
-SELECT recording_id, text, language, model, segments, created_at FROM transcripts WHERE recording_id = $1
+SELECT recording_id, text, language, model, segments, created_at, s3_key FROM transcripts WHERE recording_id = $1
 `
 
 func (q *Queries) GetTranscript(ctx context.Context, recordingID uuid.UUID) (Transcript, error) {
@@ -404,6 +494,7 @@ func (q *Queries) GetTranscript(ctx context.Context, recordingID uuid.UUID) (Tra
 		&i.Model,
 		&i.Segments,
 		&i.CreatedAt,
+		&i.S3Key,
 	)
 	return i, err
 }
@@ -519,6 +610,29 @@ func (q *Queries) GetUploadForUpdate(ctx context.Context, arg GetUploadForUpdate
 	return i, err
 }
 
+const insertIdea = `-- name: InsertIdea :exec
+INSERT INTO ideas (id, recording_id, user_id, text, created_at) VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertIdeaParams struct {
+	ID          uuid.UUID
+	RecordingID uuid.UUID
+	UserID      uuid.UUID
+	Text        string
+	CreatedAt   time.Time
+}
+
+func (q *Queries) InsertIdea(ctx context.Context, arg InsertIdeaParams) error {
+	_, err := q.db.Exec(ctx, insertIdea,
+		arg.ID,
+		arg.RecordingID,
+		arg.UserID,
+		arg.Text,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const insertInbox = `-- name: InsertInbox :execrows
 
 INSERT INTO inbox (message_id, topic) VALUES ($1, $2) ON CONFLICT DO NOTHING
@@ -555,6 +669,97 @@ func (q *Queries) InsertOutbox(ctx context.Context, arg InsertOutboxParams) erro
 	return err
 }
 
+const insertTask = `-- name: InsertTask :exec
+INSERT INTO tasks (id, recording_id, user_id, text, evidence, due_hint, due_at, due_has_time, segment_start, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+`
+
+type InsertTaskParams struct {
+	ID           uuid.UUID
+	RecordingID  uuid.UUID
+	UserID       uuid.UUID
+	Text         string
+	Evidence     string
+	DueHint      string
+	DueAt        *time.Time
+	DueHasTime   bool
+	SegmentStart *float32
+	CreatedAt    time.Time
+}
+
+func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) error {
+	_, err := q.db.Exec(ctx, insertTask,
+		arg.ID,
+		arg.RecordingID,
+		arg.UserID,
+		arg.Text,
+		arg.Evidence,
+		arg.DueHint,
+		arg.DueAt,
+		arg.DueHasTime,
+		arg.SegmentStart,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const listIdeas = `-- name: ListIdeas :many
+SELECT i.id, i.recording_id, i.user_id, i.text, i.created_at, r.title AS recording_title FROM ideas i JOIN recordings r ON r.id = i.recording_id
+WHERE i.user_id = $1 AND r.deleted_at IS NULL
+  AND ($2::timestamptz IS NULL
+       OR (i.created_at, i.id) < ($2::timestamptz, $3::uuid))
+ORDER BY i.created_at DESC, i.id DESC
+LIMIT $4
+`
+
+type ListIdeasParams struct {
+	UserID          uuid.UUID
+	CursorCreatedAt *time.Time
+	CursorID        *uuid.UUID
+	RowLimit        int32
+}
+
+type ListIdeasRow struct {
+	ID             uuid.UUID
+	RecordingID    uuid.UUID
+	UserID         uuid.UUID
+	Text           string
+	CreatedAt      time.Time
+	RecordingTitle string
+}
+
+func (q *Queries) ListIdeas(ctx context.Context, arg ListIdeasParams) ([]ListIdeasRow, error) {
+	rows, err := q.db.Query(ctx, listIdeas,
+		arg.UserID,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIdeasRow{}
+	for rows.Next() {
+		var i ListIdeasRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RecordingID,
+			&i.UserID,
+			&i.Text,
+			&i.CreatedAt,
+			&i.RecordingTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecordings = `-- name: ListRecordings :many
 SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at, progress, playback_key, playback_bytes, peaks FROM recordings
 WHERE user_id = $1
@@ -566,7 +771,9 @@ WHERE user_id = $1
   AND ($7::text IS NULL
        OR to_tsvector('russian', title) @@ websearch_to_tsquery('russian', $7)
        OR EXISTS (SELECT 1 FROM transcripts t WHERE t.recording_id = recordings.id
-                  AND to_tsvector('russian', t.text) @@ websearch_to_tsquery('russian', $7)))
+                  AND to_tsvector('russian', t.text) @@ websearch_to_tsquery('russian', $7))
+       OR EXISTS (SELECT 1 FROM analyses a WHERE a.recording_id = recordings.id
+                  AND to_tsvector('russian', a.title || ' ' || a.summary) @@ websearch_to_tsquery('russian', $7)))
   AND ($8::timestamptz IS NULL
        OR (created_at, id) < ($8::timestamptz, $9::uuid))
 ORDER BY created_at DESC, id DESC
@@ -647,6 +854,92 @@ func (q *Queries) ListRecordings(ctx context.Context, arg ListRecordingsParams) 
 	return items, nil
 }
 
+const listTasks = `-- name: ListTasks :many
+SELECT t.id, t.recording_id, t.user_id, t.text, t.evidence, t.due_hint, t.due_at, t.due_has_time, t.segment_start, t.status, t.edited, t.created_at, t.updated_at, r.title AS recording_title FROM tasks t JOIN recordings r ON r.id = t.recording_id
+WHERE t.user_id = $1 AND r.deleted_at IS NULL
+  AND ($2::text IS NULL OR t.status = $2)
+  AND ($3::uuid IS NULL OR t.recording_id = $3)
+  AND ($4::timestamptz IS NULL OR t.due_at >= $4)
+  AND ($5::timestamptz IS NULL OR t.due_at < $5)
+  AND ($6::timestamptz IS NULL
+       OR (t.created_at, t.id) < ($6::timestamptz, $7::uuid))
+ORDER BY t.created_at DESC, t.id DESC
+LIMIT $8
+`
+
+type ListTasksParams struct {
+	UserID          uuid.UUID
+	Status          *string
+	RecordingID     *uuid.UUID
+	DueFrom         *time.Time
+	DueTo           *time.Time
+	CursorCreatedAt *time.Time
+	CursorID        *uuid.UUID
+	RowLimit        int32
+}
+
+type ListTasksRow struct {
+	ID             uuid.UUID
+	RecordingID    uuid.UUID
+	UserID         uuid.UUID
+	Text           string
+	Evidence       string
+	DueHint        string
+	DueAt          *time.Time
+	DueHasTime     bool
+	SegmentStart   *float32
+	Status         string
+	Edited         bool
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	RecordingTitle string
+}
+
+// Задачи пользователя без записей из корзины. Курсор — (created_at, id) последней задачи страницы.
+func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]ListTasksRow, error) {
+	rows, err := q.db.Query(ctx, listTasks,
+		arg.UserID,
+		arg.Status,
+		arg.RecordingID,
+		arg.DueFrom,
+		arg.DueTo,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTasksRow{}
+	for rows.Next() {
+		var i ListTasksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RecordingID,
+			&i.UserID,
+			&i.Text,
+			&i.Evidence,
+			&i.DueHint,
+			&i.DueAt,
+			&i.DueHasTime,
+			&i.SegmentStart,
+			&i.Status,
+			&i.Edited,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RecordingTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockExpiredUploads = `-- name: LockExpiredUploads :many
 SELECT id, user_id, idempotency_key, recording_id, duplicate, s3_key, s3_upload_id, filename, content_type, bytes, part_size, sha256, duration_seconds, recorded_at, source, model_preset, status, created_at, expires_at, closed_at FROM uploads WHERE status = 'open' AND expires_at < $1
 ORDER BY expires_at LIMIT $2 FOR UPDATE SKIP LOCKED
@@ -699,19 +992,21 @@ func (q *Queries) LockExpiredUploads(ctx context.Context, arg LockExpiredUploads
 	return items, nil
 }
 
-const lockStalledTranscriptions = `-- name: LockStalledTranscriptions :many
-SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at, progress, playback_key, playback_bytes, peaks FROM recordings WHERE status = 'transcribing' AND updated_at < $1
-ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED
+const lockStalledRecordings = `-- name: LockStalledRecordings :many
+SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at, progress, playback_key, playback_bytes, peaks FROM recordings WHERE status = $1 AND updated_at < $2
+ORDER BY updated_at LIMIT $3 FOR UPDATE SKIP LOCKED
 `
 
-type LockStalledTranscriptionsParams struct {
-	UpdatedAt time.Time
-	Limit     int32
+type LockStalledRecordingsParams struct {
+	Status   string
+	Before   time.Time
+	RowLimit int32
 }
 
-// Распознавания, которые давно не подают признаков жизни; SKIP LOCKED — копии api не мешают друг другу.
-func (q *Queries) LockStalledTranscriptions(ctx context.Context, arg LockStalledTranscriptionsParams) ([]Recording, error) {
-	rows, err := q.db.Query(ctx, lockStalledTranscriptions, arg.UpdatedAt, arg.Limit)
+// Обработки в статусе status, которые давно не подают признаков жизни; SKIP LOCKED — копии api не мешают
+// друг другу. Статус — 'transcribing' или 'analyzing' (под них частичные индексы).
+func (q *Queries) LockStalledRecordings(ctx context.Context, arg LockStalledRecordingsParams) ([]Recording, error) {
+	rows, err := q.db.Query(ctx, lockStalledRecordings, arg.Status, arg.Before, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -819,6 +1114,72 @@ func (q *Queries) MarkOutboxPublished(ctx context.Context, arg MarkOutboxPublish
 	return err
 }
 
+const recordingExtras = `-- name: RecordingExtras :many
+SELECT r.id,
+       left(a.summary, 300)::text AS summary_preview,
+       (SELECT count(*) FROM tasks t WHERE t.recording_id = r.id AND t.status = 'suggested')::int AS suggested,
+       (SELECT count(*) FROM tasks t WHERE t.recording_id = r.id AND t.status = 'accepted')::int AS accepted
+FROM recordings r JOIN analyses a ON a.recording_id = r.id
+WHERE r.id = ANY($1::uuid[])
+`
+
+type RecordingExtrasRow struct {
+	ID             uuid.UUID
+	SummaryPreview string
+	Suggested      int32
+	Accepted       int32
+}
+
+// Выжимка и счётчики задач для карточек списка.
+func (q *Queries) RecordingExtras(ctx context.Context, ids []uuid.UUID) ([]RecordingExtrasRow, error) {
+	rows, err := q.db.Query(ctx, recordingExtras, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RecordingExtrasRow{}
+	for rows.Next() {
+		var i RecordingExtrasRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.SummaryPreview,
+			&i.Suggested,
+			&i.Accepted,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordingIdeas = `-- name: RecordingIdeas :many
+SELECT text FROM ideas WHERE recording_id = $1 ORDER BY created_at DESC, id DESC
+`
+
+func (q *Queries) RecordingIdeas(ctx context.Context, recordingID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, recordingIdeas, recordingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
+		}
+		items = append(items, text)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recordingStats = `-- name: RecordingStats :many
 
 SELECT user_id, count(*)::int AS recordings, coalesce(sum(bytes + coalesce(playback_bytes, 0)), 0)::bigint AS bytes
@@ -854,6 +1215,82 @@ func (q *Queries) RecordingStats(ctx context.Context, userID *uuid.UUID) ([]Reco
 	return items, nil
 }
 
+const recordingTasks = `-- name: RecordingTasks :many
+SELECT id, recording_id, user_id, text, evidence, due_hint, due_at, due_has_time, segment_start, status, edited, created_at, updated_at FROM tasks WHERE recording_id = $1 ORDER BY created_at DESC, id DESC
+`
+
+func (q *Queries) RecordingTasks(ctx context.Context, recordingID uuid.UUID) ([]Task, error) {
+	rows, err := q.db.Query(ctx, recordingTasks, recordingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Task{}
+	for rows.Next() {
+		var i Task
+		if err := rows.Scan(
+			&i.ID,
+			&i.RecordingID,
+			&i.UserID,
+			&i.Text,
+			&i.Evidence,
+			&i.DueHint,
+			&i.DueAt,
+			&i.DueHasTime,
+			&i.SegmentStart,
+			&i.Status,
+			&i.Edited,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordingTasksForUpdate = `-- name: RecordingTasksForUpdate :many
+SELECT id, recording_id, user_id, text, evidence, due_hint, due_at, due_has_time, segment_start, status, edited, created_at, updated_at FROM tasks WHERE recording_id = $1 ORDER BY created_at DESC, id DESC FOR UPDATE
+`
+
+func (q *Queries) RecordingTasksForUpdate(ctx context.Context, recordingID uuid.UUID) ([]Task, error) {
+	rows, err := q.db.Query(ctx, recordingTasksForUpdate, recordingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Task{}
+	for rows.Next() {
+		var i Task
+		if err := rows.Scan(
+			&i.ID,
+			&i.RecordingID,
+			&i.UserID,
+			&i.Text,
+			&i.Evidence,
+			&i.DueHint,
+			&i.DueAt,
+			&i.DueHasTime,
+			&i.SegmentStart,
+			&i.Status,
+			&i.Edited,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveRecording = `-- name: SaveRecording :one
 UPDATE recordings SET
     status          = $1,
@@ -870,8 +1307,9 @@ UPDATE recordings SET
     progress        = $12,
     playback_key    = $13,
     playback_bytes  = $14,
-    peaks           = $15
-WHERE id = $16
+    peaks           = $15,
+    model_preset    = $16
+WHERE id = $17
 RETURNING id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at, progress, playback_key, playback_bytes, peaks
 `
 
@@ -891,6 +1329,7 @@ type SaveRecordingParams struct {
 	PlaybackKey     *string
 	PlaybackBytes   *int64
 	Peaks           []float32
+	ModelPreset     string
 	ID              uuid.UUID
 }
 
@@ -912,6 +1351,7 @@ func (q *Queries) SaveRecording(ctx context.Context, arg SaveRecordingParams) (R
 		arg.PlaybackKey,
 		arg.PlaybackBytes,
 		arg.Peaks,
+		arg.ModelPreset,
 		arg.ID,
 	)
 	var i Recording
@@ -947,13 +1387,82 @@ func (q *Queries) SaveRecording(ctx context.Context, arg SaveRecordingParams) (R
 	return i, err
 }
 
+const saveTask = `-- name: SaveTask :one
+UPDATE tasks SET text = $2, due_hint = $3, due_at = $4, due_has_time = $5, status = $6, edited = $7
+WHERE id = $1
+RETURNING updated_at
+`
+
+type SaveTaskParams struct {
+	ID         uuid.UUID
+	Text       string
+	DueHint    string
+	DueAt      *time.Time
+	DueHasTime bool
+	Status     string
+	Edited     bool
+}
+
+func (q *Queries) SaveTask(ctx context.Context, arg SaveTaskParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, saveTask,
+		arg.ID,
+		arg.Text,
+		arg.DueHint,
+		arg.DueAt,
+		arg.DueHasTime,
+		arg.Status,
+		arg.Edited,
+	)
+	var updated_at time.Time
+	err := row.Scan(&updated_at)
+	return updated_at, err
+}
+
+const upsertAnalysis = `-- name: UpsertAnalysis :exec
+
+INSERT INTO analyses (recording_id, title, category, summary, key_points, uncertainties, model, model_preset, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (recording_id) DO UPDATE SET
+    title = EXCLUDED.title, category = EXCLUDED.category, summary = EXCLUDED.summary,
+    key_points = EXCLUDED.key_points, uncertainties = EXCLUDED.uncertainties, model = EXCLUDED.model,
+    model_preset = EXCLUDED.model_preset, created_at = EXCLUDED.created_at
+`
+
+type UpsertAnalysisParams struct {
+	RecordingID   uuid.UUID
+	Title         string
+	Category      string
+	Summary       string
+	KeyPoints     []byte
+	Uncertainties []byte
+	Model         string
+	ModelPreset   string
+	CreatedAt     time.Time
+}
+
+// ─── разборы, задачи, идеи
+func (q *Queries) UpsertAnalysis(ctx context.Context, arg UpsertAnalysisParams) error {
+	_, err := q.db.Exec(ctx, upsertAnalysis,
+		arg.RecordingID,
+		arg.Title,
+		arg.Category,
+		arg.Summary,
+		arg.KeyPoints,
+		arg.Uncertainties,
+		arg.Model,
+		arg.ModelPreset,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const upsertTranscript = `-- name: UpsertTranscript :exec
 
-INSERT INTO transcripts (recording_id, text, language, model, segments)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO transcripts (recording_id, text, language, model, segments, s3_key)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (recording_id) DO UPDATE SET
     text = EXCLUDED.text, language = EXCLUDED.language, model = EXCLUDED.model,
-    segments = EXCLUDED.segments, created_at = now()
+    segments = EXCLUDED.segments, s3_key = EXCLUDED.s3_key, created_at = now()
 `
 
 type UpsertTranscriptParams struct {
@@ -962,6 +1471,7 @@ type UpsertTranscriptParams struct {
 	Language    string
 	Model       string
 	Segments    []byte
+	S3Key       string
 }
 
 // ─── расшифровки
@@ -972,6 +1482,7 @@ func (q *Queries) UpsertTranscript(ctx context.Context, arg UpsertTranscriptPara
 		arg.Language,
 		arg.Model,
 		arg.Segments,
+		arg.S3Key,
 	)
 	return err
 }
@@ -985,4 +1496,15 @@ func (q *Queries) UserDefaultPreset(ctx context.Context, id uuid.UUID) (string, 
 	var default_model_preset string
 	err := row.Scan(&default_model_preset)
 	return default_model_preset, err
+}
+
+const userTimezone = `-- name: UserTimezone :one
+SELECT timezone FROM users WHERE id = $1
+`
+
+func (q *Queries) UserTimezone(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, userTimezone, id)
+	var timezone string
+	err := row.Scan(&timezone)
+	return timezone, err
 }

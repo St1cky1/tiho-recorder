@@ -36,6 +36,20 @@ func Handlers(p *usecase.Processing) map[string]rabbitmq.Handler {
 			}
 			return reject(p.STTFailed(ctx, d.MessageID, ev))
 		},
+		events.AnalysisCompleted: func(ctx context.Context, d rabbitmq.Delivery) error {
+			var ev events.AnalysisResult
+			if err := decode(d, &ev); err != nil {
+				return err
+			}
+			return reject(p.AnalysisCompleted(ctx, d.MessageID, ev))
+		},
+		events.AnalysisFailed: func(ctx context.Context, d rabbitmq.Delivery) error {
+			var ev events.AnalysisFailure
+			if err := decode(d, &ev); err != nil {
+				return err
+			}
+			return reject(p.AnalysisFailed(ctx, d.MessageID, ev))
+		},
 	}
 }
 

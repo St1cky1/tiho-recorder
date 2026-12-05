@@ -18,6 +18,9 @@ class Config:
     beam_size: int = 5
     max_audio_seconds: int = 3 * 60 * 60
     concurrency: int = 1  # распознаваний одновременно; остальные запросы ждут
+    # Резать сегменты по предложениям по времени слов: задача из разбора ссылается на точный момент («▶ 0:41»).
+    # Стоит около 10–20 % времени распознавания.
+    sentences: bool = True
     log_level: str = "INFO"
 
 
@@ -47,5 +50,6 @@ def from_env(env: dict[str, str] | None = None) -> Config:
         beam_size=_int(env, "TIHO_STT_BEAM_SIZE", d.beam_size),
         max_audio_seconds=_int(env, "TIHO_STT_MAX_AUDIO_SECONDS", d.max_audio_seconds),
         concurrency=_int(env, "TIHO_STT_CONCURRENCY", d.concurrency),
+        sentences=s("TIHO_STT_SENTENCES", "1") not in ("0", "false", "no"),
         log_level=s("TIHO_LOG_LEVEL", d.log_level).upper(),
     )

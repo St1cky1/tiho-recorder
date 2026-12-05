@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 
@@ -73,4 +74,24 @@ func (s *Store) Put(ctx context.Context, key string, data []byte, contentType st
 		Bucket: &s.bucket, Key: &key, Body: bytes.NewReader(data), ContentLength: aws.Int64(int64(len(data))), ContentType: &contentType,
 	})
 	return err
+}
+
+// Read читает объект целиком; больше maxBytes — ошибка (защита от чужого огромного файла).
+func (s *Store) Read(ctx context.Context, key string, maxBytes int64) ([]byte, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
+	if s3client.IsNotFound(err) {
+		return nil, usecase.ErrObjectNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = out.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(out.Body, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("object is larger than %d bytes", maxBytes)
+	}
+	return data, nil
 }

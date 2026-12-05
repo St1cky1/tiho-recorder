@@ -177,6 +177,12 @@ func (s *Store) PresignGet(ctx context.Context, key, filename string, ttl time.D
 }
 
 // DeletePrefix удаляет все объекты под префиксом и незавершённые загрузки в нём.
+// DeleteObject удаляет один объект; отсутствующий объект — не ошибка.
+func (s *Store) DeleteObject(ctx context.Context, key string) error {
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &key})
+	return err
+}
+
 func (s *Store) DeletePrefix(ctx context.Context, prefix string) error {
 	if !strings.HasSuffix(prefix, "/") || strings.Count(prefix, "/") < 4 {
 		return fmt.Errorf("refusing to delete broad prefix %q", prefix) // защита от ошибки в вызывающем коде

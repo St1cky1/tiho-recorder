@@ -1,5 +1,6 @@
 // Команда pipeline — конвейер обработки записей «Тихо»: читает stt.requested из RabbitMQ, готовит аудио
-// ffmpeg-ом, распознаёт речь через gRPC-сервис ml/stt, кладёт результаты в S3 и сообщает api событиями.
+// ffmpeg-ом, распознаёт речь через gRPC-сервис ml/stt; читает analysis.requested.<preset> и разбирает
+// расшифровку своей языковой моделью (llama.cpp). Результаты кладёт в S3 и сообщает api событиями.
 // Базы у pipeline нет. Здесь только связывание зависимостей и запуск.
 //
 //	pipeline [serve]       запустить обработчик
@@ -16,13 +17,16 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
+	_ "time/tzdata" // в alpine нет базы часовых поясов, а сроки задач считаются по поясу пользователя
 
 	"github.com/St1cky1/tiho-recorder/backend/internal/events"
 	"github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/consumer"
 	"github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/ffmpeg"
+	"github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/llm"
 	s3store "github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/s3"
 	"github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/stt"
 	"github.com/St1cky1/tiho-recorder/backend/internal/pipeline/config"
@@ -83,12 +87,42 @@ func serve(ctx context.Context, cfg config.Config) error {
 		MaxDurationSeconds: float64(cfg.MaxDurationSeconds),
 		WorkDir:            cfg.WorkDir,
 	}, log, nil)
+	analyzer := usecase.NewAnalyzer(objects, llm.New(cfg.LLMAPIKey, cfg.LLMMaxTokens), publisher, usecase.AnalyzerConfig{
+		Presets:       cfg.LLMPresets,
+		MaxInputChars: cfg.LLMMaxInputChars,
+		CallTimeout:   cfg.LLMTimeout,
+	}, log, nil)
+
 	// prefetch = числу обработчиков: каждый держит одну запись, остальные ждут в очереди и достанутся
-	// свободной копии pipeline.
-	c := rabbitmq.NewConsumer(rabbitmq.ConsumerConfig{
+	// свободной копии pipeline. Своя очередь у каждого пресета разбора: число её потребителей api показывает
+	// как доступность модели.
+	type worker struct {
+		c *rabbitmq.Consumer
+		h rabbitmq.Handler
+	}
+	workers := []worker{{rabbitmq.NewConsumer(rabbitmq.ConsumerConfig{
 		URL: cfg.RabbitMQURL, App: "tiho-pipeline", Queue: events.STTRequested,
 		Prefetch: cfg.Concurrency, MaxAttempts: cfg.MaxAttempts, Log: log,
-	})
+	}), consumer.STTRequested(transcriber)}}
+	presets := make([]string, 0, len(cfg.LLMPresets))
+	for p := range cfg.LLMPresets {
+		presets = append(presets, p)
+	}
+	slices.Sort(presets)
+	for _, p := range presets {
+		workers = append(workers, worker{rabbitmq.NewConsumer(rabbitmq.ConsumerConfig{
+			URL: cfg.RabbitMQURL, App: "tiho-pipeline", Queue: events.AnalysisQueue(p),
+			Prefetch: cfg.AnalysisConcurrency, MaxAttempts: cfg.MaxAttempts, Log: log,
+		}), consumer.AnalysisRequested(analyzer)})
+	}
+	ready := func() bool {
+		for _, w := range workers {
+			if !w.c.Ready() {
+				return false
+			}
+		}
+		return true
+	}
 
 	health := &http.Server{
 		Addr: cfg.HealthAddr,
@@ -97,7 +131,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 				http.NotFound(w, r)
 				return
 			}
-			if !c.Ready() {
+			if !ready() {
 				http.Error(w, "not ready", http.StatusServiceUnavailable)
 				return
 			}
@@ -111,9 +145,12 @@ func serve(ctx context.Context, cfg config.Config) error {
 		}
 	}()
 
-	log.Info("started", slog.String("version", version), slog.String("stt", cfg.STTAddr), slog.Int("concurrency", cfg.Concurrency))
+	log.Info("started", slog.String("version", version), slog.String("stt", cfg.STTAddr), slog.Int("concurrency", cfg.Concurrency),
+		slog.Any("presets", presets))
 	var wg sync.WaitGroup
-	wg.Go(func() { c.Run(ctx, consumer.STTRequested(transcriber)) })
+	for _, w := range workers {
+		wg.Go(func() { w.c.Run(ctx, w.h) })
+	}
 	<-ctx.Done()
 	log.Info("shutting down")
 	wg.Wait() // начатые записи возвращены в очередь

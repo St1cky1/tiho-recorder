@@ -24,10 +24,34 @@ type RecordingFilter struct {
 	Limit        int
 }
 
-// RecordingCursor — позиция в архиве: (created_at, id) последней записи страницы.
+// RecordingCursor — позиция в ленте: (created_at, id) последнего элемента страницы. Тот же вид у задач и идей.
 type RecordingCursor struct {
 	CreatedAt time.Time
 	ID        uuid.UUID
+}
+
+// TaskFilter — фильтры и страница задач.
+type TaskFilter struct {
+	UserID      uuid.UUID
+	Status      *domain.TaskStatus
+	RecordingID *uuid.UUID
+	DueFrom     *time.Time
+	DueTo       *time.Time
+	After       *RecordingCursor
+	Limit       int
+}
+
+// IdeaFilter — страница идей.
+type IdeaFilter struct {
+	UserID uuid.UUID
+	After  *RecordingCursor
+	Limit  int
+}
+
+// QueueInspector — сведения об очередях брокера (реализует platform/rabbitmq).
+type QueueInspector interface {
+	// Consumers — число обработчиков очереди; 0, если очереди нет.
+	Consumers(ctx context.Context, queue string) (int, error)
 }
 
 // RecordingStore — хранилище записей, загрузок и outbox (реализует adapter/postgres).
@@ -57,11 +81,29 @@ type RecordingStore interface {
 	// EnqueueEvent пишет событие в outbox в текущей транзакции.
 	EnqueueEvent(ctx context.Context, topic string, payload any) error
 
-	// LockStalledTranscriptions блокирует записи в transcribing, не менявшиеся с before.
-	LockStalledTranscriptions(ctx context.Context, before time.Time, limit int) ([]domain.Recording, error)
+	// LockStalledRecordings блокирует записи в status (transcribing или analyzing), не менявшиеся с before.
+	LockStalledRecordings(ctx context.Context, status domain.RecordingStatus, before time.Time, limit int) ([]domain.Recording, error)
+	// RecordingExtras — выжимки и счётчики задач для карточек; записей без разбора в ответе нет.
+	RecordingExtras(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]domain.RecordingExtras, error)
+	UserTimezone(ctx context.Context, userID uuid.UUID) (string, error)
+
 	SaveTranscript(ctx context.Context, t domain.Transcript) error
 	// GetTranscript возвращает domain.ErrNotFound, если расшифровки нет.
 	GetTranscript(ctx context.Context, recordingID uuid.UUID) (domain.Transcript, error)
+
+	// SaveAnalysis заменяет разбор записи и его идеи.
+	SaveAnalysis(ctx context.Context, userID uuid.UUID, a domain.Analysis) error
+	// GetAnalysis возвращает domain.ErrNotFound, если разбора нет.
+	GetAnalysis(ctx context.Context, recordingID uuid.UUID) (domain.Analysis, error)
+	// RecordingTasks — задачи записи, новые сверху; forUpdate блокирует их до конца транзакции.
+	RecordingTasks(ctx context.Context, recordingID uuid.UUID, forUpdate bool) ([]domain.Task, error)
+	DeleteTasks(ctx context.Context, ids []uuid.UUID) error
+	InsertTasks(ctx context.Context, tasks []domain.Task) error
+	ListTasks(ctx context.Context, f TaskFilter) ([]domain.Task, error)
+	// GetTaskForUpdate возвращает domain.ErrNotFound для чужой задачи и задачи записи из корзины.
+	GetTaskForUpdate(ctx context.Context, userID, id uuid.UUID) (domain.Task, error)
+	SaveTask(ctx context.Context, t domain.Task) (domain.Task, error)
+	ListIdeas(ctx context.Context, f IdeaFilter) ([]domain.Idea, error)
 
 	// MarkProcessed отмечает событие в inbox; false — оно уже было обработано.
 	MarkProcessed(ctx context.Context, messageID, topic string) (bool, error)
@@ -95,6 +137,8 @@ type ObjectStore interface {
 	// PresignGet — ссылка на скачивание; filename уходит в Content-Disposition ответа S3.
 	PresignGet(ctx context.Context, key, filename string, ttl time.Duration) (string, error)
 	DeletePrefix(ctx context.Context, prefix string) error
+	// DeleteObject удаляет один объект; отсутствующий объект — не ошибка.
+	DeleteObject(ctx context.Context, key string) error
 }
 
 // OutboxMessage — событие, ожидающее публикации.

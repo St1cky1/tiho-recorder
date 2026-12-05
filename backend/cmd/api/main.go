@@ -27,6 +27,7 @@ import (
 	"github.com/St1cky1/tiho-recorder/backend/internal/api/config"
 	"github.com/St1cky1/tiho-recorder/backend/internal/api/domain"
 	"github.com/St1cky1/tiho-recorder/backend/internal/api/usecase"
+	"github.com/St1cky1/tiho-recorder/backend/internal/events"
 	"github.com/St1cky1/tiho-recorder/backend/internal/platform/logger"
 	"github.com/St1cky1/tiho-recorder/backend/internal/platform/migrate"
 	"github.com/St1cky1/tiho-recorder/backend/internal/platform/postgres"
@@ -89,7 +90,12 @@ func serve(ctx context.Context, cfg config.Config) error {
 		AccessKey:      cfg.S3AccessKey,
 		SecretKey:      cfg.S3SecretKey,
 	})
-	publisher := rabbitmq.NewPublisher(cfg.RabbitMQURL, "tiho-api")
+	// Очереди разбора по пресетам объявляются заранее: запрос, опубликованный до запуска pipeline, не пропадёт.
+	presetQueues := make([]string, len(cfg.ModelPresets))
+	for i, p := range cfg.ModelPresets {
+		presetQueues[i] = events.AnalysisQueue(p)
+	}
+	publisher := rabbitmq.NewPublisher(cfg.RabbitMQURL, "tiho-api", presetQueues...)
 	defer func() { _ = publisher.Close() }()
 
 	system := usecase.NewSystem(pool, cfg.RegistrationMode, usecase.Limits{
@@ -110,6 +116,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}, nil)
 	relay := usecase.NewOutboxRelay(store.Outbox(), publisher, nil)
 	processing := usecase.NewProcessing(store, objects, nil)
+	analyses := usecase.NewAnalyses(store, publisher, cfg.ModelPresets, nil)
 	var workers sync.WaitGroup
 	workers.Go(func() { cleanupLoop(ctx, log, cfg, accounts, recordings, relay, processing) })
 	workers.Go(func() { relayLoop(ctx, log, relay) })
@@ -127,6 +134,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 			System:         system,
 			Accounts:       accounts,
 			Recordings:     recordings,
+			Analyses:       analyses,
 			AllowedHosts:   cfg.AllowedHosts,
 			RequestTimeout: cfg.RequestTimeout,
 			MaxBodyBytes:   cfg.MaxBodyBytes,
@@ -236,7 +244,7 @@ func newAccounts(cfg config.Config, repo usecase.Repo) (*usecase.Accounts, error
 }
 
 // cleanupLoop раз в 5 минут удаляет устаревшие попытки входа, коды и сеансы, отменяет просроченные
-// загрузки, чистит outbox и inbox и переводит в ошибку зависшие распознавания.
+// загрузки, чистит outbox и inbox и переводит в ошибку зависшие распознавания и разборы.
 // Копии api могут делать это одновременно: всё идемпотентно.
 func cleanupLoop(ctx context.Context, log *slog.Logger, cfg config.Config, accounts *usecase.Accounts, recordings *usecase.Recordings,
 	relay *usecase.OutboxRelay, processing *usecase.Processing) {
@@ -263,12 +271,12 @@ func cleanupLoop(ctx context.Context, log *slog.Logger, cfg config.Config, accou
 		if _, err := processing.Cleanup(ctx); err != nil && ctx.Err() == nil {
 			log.Warn("inbox cleanup failed", slog.String("error", err.Error()))
 		}
-		stalled, err := processing.FailStalled(ctx, cfg.STTStallTimeout)
+		stalled, err := processing.FailStalled(ctx, cfg.STTStallTimeout, cfg.AnalysisStallTimeout)
 		switch {
 		case err != nil && ctx.Err() == nil:
-			log.Warn("stalled transcriptions check failed", slog.String("error", err.Error()))
+			log.Warn("stalled processing check failed", slog.String("error", err.Error()))
 		case stalled > 0:
-			log.Warn("stalled transcriptions failed", slog.Int("recordings", stalled))
+			log.Warn("stalled processing failed", slog.Int("recordings", stalled))
 		}
 		select {
 		case <-ctx.Done():

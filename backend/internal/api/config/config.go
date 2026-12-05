@@ -42,39 +42,41 @@ type Config struct {
 
 	RabbitMQURL string // TIHO_RABBITMQ_URL, обязателен; содержит пароль, не логируется
 
-	STTStallTimeout time.Duration // TIHO_STT_STALL_TIMEOUT, через сколько без прогресса распознавание считается зависшим
-	EventAttempts   int           // TIHO_EVENT_ATTEMPTS, попыток обработать событие конвейера до DLQ
+	STTStallTimeout      time.Duration // TIHO_STT_STALL_TIMEOUT, через сколько без прогресса распознавание считается зависшим
+	AnalysisStallTimeout time.Duration // TIHO_ANALYSIS_STALL_TIMEOUT, то же для разбора (с запасными моделями и повторами)
+	EventAttempts        int           // TIHO_EVENT_ATTEMPTS, попыток обработать событие конвейера до DLQ
 }
 
 // Load читает настройки через getenv и возвращает все ошибки сразу.
 func Load(getenv func(string) string) (Config, error) {
 	env := config.NewEnv(getenv)
 	cfg := Config{
-		HTTPAddr:           env.String("TIHO_HTTP_ADDR", ":8080"),
-		DatabaseURL:        env.Required("TIHO_DATABASE_URL"),
-		AllowedHosts:       env.Hosts("TIHO_ALLOWED_HOSTS", "localhost,127.0.0.1"),
-		LogLevel:           env.LogLevel("TIHO_LOG_LEVEL", slog.LevelInfo),
-		ShutdownTimeout:    env.Duration("TIHO_SHUTDOWN_TIMEOUT", 15*time.Second),
-		RequestTimeout:     env.Duration("TIHO_REQUEST_TIMEOUT", 30*time.Second),
-		MaxBodyBytes:       env.PositiveInt("TIHO_MAX_BODY_BYTES", 1<<20),
-		RegistrationMode:   domain.RegistrationClosed,
-		MaxUploadBytes:     env.PositiveInt("TIHO_MAX_UPLOAD_BYTES", 100<<20),
-		MaxDurationSeconds: env.PositiveInt("TIHO_MAX_DURATION_SECONDS", 45*60),
-		AuthPepper:         env.Secret("TIHO_AUTH_PEPPER", 32),
-		SessionTTL:         env.Duration("TIHO_SESSION_TTL", 30*24*time.Hour),
-		CookieSecure:       env.Bool("TIHO_COOKIE_SECURE", true),
-		DefaultTimezone:    env.String("TIHO_DEFAULT_TIMEZONE", "Europe/Berlin"),
-		DefaultLocale:      env.String("TIHO_DEFAULT_LOCALE", "ru"),
-		ModelPresets:       env.List("TIHO_MODEL_PRESETS", "fast,smart"),
-		S3Endpoint:         env.String("TIHO_S3_ENDPOINT", "http://localhost:8333"),
-		S3Region:           env.String("TIHO_S3_REGION", "us-east-1"),
-		S3Bucket:           env.String("TIHO_S3_BUCKET", "tiho-recordings"),
-		S3AccessKey:        env.Required("TIHO_S3_ACCESS_KEY"),
-		S3SecretKey:        env.Required("TIHO_S3_SECRET_KEY"),
-		UploadTTL:          env.Duration("TIHO_UPLOAD_TTL", 24*time.Hour),
-		RabbitMQURL:        env.Required("TIHO_RABBITMQ_URL"),
-		STTStallTimeout:    env.Duration("TIHO_STT_STALL_TIMEOUT", 30*time.Minute),
-		EventAttempts:      int(min(env.PositiveInt("TIHO_EVENT_ATTEMPTS", 10), 100)),
+		HTTPAddr:             env.String("TIHO_HTTP_ADDR", ":8080"),
+		DatabaseURL:          env.Required("TIHO_DATABASE_URL"),
+		AllowedHosts:         env.Hosts("TIHO_ALLOWED_HOSTS", "localhost,127.0.0.1"),
+		LogLevel:             env.LogLevel("TIHO_LOG_LEVEL", slog.LevelInfo),
+		ShutdownTimeout:      env.Duration("TIHO_SHUTDOWN_TIMEOUT", 15*time.Second),
+		RequestTimeout:       env.Duration("TIHO_REQUEST_TIMEOUT", 30*time.Second),
+		MaxBodyBytes:         env.PositiveInt("TIHO_MAX_BODY_BYTES", 1<<20),
+		RegistrationMode:     domain.RegistrationClosed,
+		MaxUploadBytes:       env.PositiveInt("TIHO_MAX_UPLOAD_BYTES", 100<<20),
+		MaxDurationSeconds:   env.PositiveInt("TIHO_MAX_DURATION_SECONDS", 45*60),
+		AuthPepper:           env.Secret("TIHO_AUTH_PEPPER", 32),
+		SessionTTL:           env.Duration("TIHO_SESSION_TTL", 30*24*time.Hour),
+		CookieSecure:         env.Bool("TIHO_COOKIE_SECURE", true),
+		DefaultTimezone:      env.String("TIHO_DEFAULT_TIMEZONE", "Europe/Berlin"),
+		DefaultLocale:        env.String("TIHO_DEFAULT_LOCALE", "ru"),
+		ModelPresets:         env.List("TIHO_MODEL_PRESETS", "fast,smart"),
+		S3Endpoint:           env.String("TIHO_S3_ENDPOINT", "http://localhost:8333"),
+		S3Region:             env.String("TIHO_S3_REGION", "us-east-1"),
+		S3Bucket:             env.String("TIHO_S3_BUCKET", "tiho-recordings"),
+		S3AccessKey:          env.Required("TIHO_S3_ACCESS_KEY"),
+		S3SecretKey:          env.Required("TIHO_S3_SECRET_KEY"),
+		UploadTTL:            env.Duration("TIHO_UPLOAD_TTL", 24*time.Hour),
+		RabbitMQURL:          env.Required("TIHO_RABBITMQ_URL"),
+		STTStallTimeout:      env.Duration("TIHO_STT_STALL_TIMEOUT", 30*time.Minute),
+		AnalysisStallTimeout: env.Duration("TIHO_ANALYSIS_STALL_TIMEOUT", time.Hour),
+		EventAttempts:        int(min(env.PositiveInt("TIHO_EVENT_ATTEMPTS", 10), 100)),
 	}
 	cfg.S3PublicEndpoint = env.String("TIHO_S3_PUBLIC_ENDPOINT", cfg.S3Endpoint)
 	if err := domain.ValidateTimezone(cfg.DefaultTimezone); err != nil {

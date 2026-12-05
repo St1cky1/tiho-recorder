@@ -10,11 +10,31 @@ import (
 	"github.com/google/uuid"
 )
 
+type Analysis struct {
+	RecordingID   uuid.UUID
+	Title         string
+	Category      string
+	Summary       string
+	KeyPoints     []byte
+	Uncertainties []byte
+	Model         string
+	ModelPreset   string
+	CreatedAt     time.Time
+}
+
 type AuthAttempt struct {
 	ID        int64
 	Kind      string
 	ClientKey []byte
 	CreatedAt time.Time
+}
+
+type Idea struct {
+	ID          uuid.UUID
+	RecordingID uuid.UUID
+	UserID      uuid.UUID
+	Text        string
+	CreatedAt   time.Time
 }
 
 type Inbox struct {
@@ -100,6 +120,22 @@ type Session struct {
 	RevokedAt  *time.Time
 }
 
+type Task struct {
+	ID           uuid.UUID
+	RecordingID  uuid.UUID
+	UserID       uuid.UUID
+	Text         string
+	Evidence     string
+	DueHint      string
+	DueAt        *time.Time
+	DueHasTime   bool
+	SegmentStart *float32
+	Status       string
+	Edited       bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 type Transcript struct {
 	RecordingID uuid.UUID
 	Text        string
@@ -107,6 +143,7 @@ type Transcript struct {
 	Model       string
 	Segments    []byte
 	CreatedAt   time.Time
+	S3Key       string
 }
 
 type Upload struct {

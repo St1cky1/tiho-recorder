@@ -16,12 +16,18 @@ ifeq ($(shell uname -sm),Darwin arm64)
 export TIHO_STT_DEVICE ?= mps
 export TIHO_STT_COMPUTE_TYPE ?= float16
 endif
+# Языковая модель разбора (make llm-setup, make llm-run): llama-server с Metal. Файл модели (~2,5 ГБ) — вне
+# репозитория, в ~/.cache/tiho/models. Контекст — под 45 минут речи (TIHO_LLM_MAX_INPUT_CHARS у pipeline).
+LLM_REPO ?= unsloth/Qwen3-4B-Instruct-2507-GGUF
+LLM_FILE ?= Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+LLM_DIR  ?= $(HOME)/.cache/tiho/models
+LLM_CTX  ?= 32768
 STT_VENV := ml/stt/.venv
 STT_PY   := $(STT_VENV)/bin/python
 
 .DEFAULT_GOAL := help
 .PHONY: help up down ps logs psql nuke stack run run-pipeline migrate admin test test-unit lint fmt gen proto-lint build \
-	stt-setup stt-run stt-test stt-gen
+	stt-setup stt-run stt-test stt-gen llm-setup llm-run
 
 help: ## Показать команды
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -53,16 +59,17 @@ nuke: ## Удалить контейнеры И ВСЕ ЛОКАЛЬНЫЕ ДАН
 
 # ─── backend
 
-stack: ## Инфраструктура + api + pipeline в контейнерах (распознавание — make stt-run рядом)
+stack: ## Инфраструктура + api + pipeline в контейнерах (распознавание и модель — make stt-run и make llm-run рядом)
 	$(COMPOSE) up -d --build --wait postgres rabbitmq seaweedfs api pipeline
 	$(COMPOSE) up seaweedfs-init
 	@echo "  api           http://localhost:8080/api/v1/health"
 	@echo "  pipeline      ждёт распознавание на host.docker.internal:50051 (make stt-run)"
+	@echo "                и языковую модель на host.docker.internal:8090 (make llm-run)"
 
 run: ## Запустить api нативно (нужен make up)
 	cd backend && go run ./cmd/api migrate up && go run ./cmd/api serve
 
-run-pipeline: ## Запустить pipeline нативно (нужны make up, ffmpeg и make stt-run)
+run-pipeline: ## Запустить pipeline нативно (нужны make up, ffmpeg, make stt-run и make llm-run)
 	cd backend && go run ./cmd/pipeline serve
 
 migrate: ## Миграции нативно: make migrate cmd=up|down|status (по умолчанию up)
@@ -103,6 +110,18 @@ stt-setup: ## Окружение сервиса распознавания: venv
 
 stt-run: ## Запустить распознавание нативно на :50051 (модель скачается при первом запуске)
 	cd ml/stt && .venv/bin/python -m tiho_stt
+
+llm-setup: ## Скачать модель разбора (GGUF с Hugging Face) в ~/.cache/tiho/models
+	@mkdir -p $(LLM_DIR)
+	@test -s $(LLM_DIR)/$(LLM_FILE) || curl -fL --retry 3 -C - -# -o $(LLM_DIR)/$(LLM_FILE).part \
+		https://huggingface.co/$(LLM_REPO)/resolve/main/$(LLM_FILE) && \
+		{ test -s $(LLM_DIR)/$(LLM_FILE) || mv $(LLM_DIR)/$(LLM_FILE).part $(LLM_DIR)/$(LLM_FILE); }
+	@ls -lh $(LLM_DIR)/$(LLM_FILE)
+
+llm-run: ## Запустить языковую модель разбора (llama.cpp) нативно на :8090 (нужен make llm-setup)
+	@command -v llama-server >/dev/null || { echo "нужен llama.cpp: brew install llama.cpp"; exit 1; }
+	@test -s $(LLM_DIR)/$(LLM_FILE) || { echo "нет модели: make llm-setup"; exit 1; }
+	llama-server -m $(LLM_DIR)/$(LLM_FILE) --host 127.0.0.1 --port 8090 -c $(LLM_CTX) -np 1 --jinja --no-ui
 
 stt-test: ## Тесты сервиса распознавания (без модели)
 	cd ml/stt && .venv/bin/python -m pytest -q

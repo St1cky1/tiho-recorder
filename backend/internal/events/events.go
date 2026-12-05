@@ -23,7 +23,16 @@ const (
 	STTCompleted = "stt.completed"
 	// STTFailed — распознать не удалось окончательно. Публикует pipeline, читает api.
 	STTFailed = "stt.failed"
+	// AnalysisCompleted — разбор готов, результат в S3. Публикует pipeline, читает api.
+	AnalysisCompleted = "analysis.completed"
+	// AnalysisFailed — разобрать не удалось окончательно. Публикует pipeline, читает api.
+	AnalysisFailed = "analysis.failed"
 )
+
+// AnalysisQueue — очередь запросов разбора пресетом preset (analysis.requested.<preset>). Публикует api,
+// читает pipeline, у которого этот пресет настроен. Своя очередь у пресета: запись ждёт обработчика с нужной
+// моделью, а число потребителей очереди показывает, доступен ли пресет (GET /models).
+func AnalysisQueue(preset string) string { return "analysis.requested." + preset }
 
 // Exchange — обменник событий «Тихо» (direct, durable).
 const Exchange = "tiho.events"
@@ -42,7 +51,8 @@ const AttemptHeader = "x-tiho-attempt"
 
 // Queues — очереди, которые объявляет каждый сервис при старте (идемпотентно, с одинаковыми аргументами).
 // Объявляет и производитель: иначе сообщение, опубликованное до первого запуска потребителя, потеряется.
-var Queues = []string{STTRequested, STTProgress, STTCompleted, STTFailed}
+// Очереди разбора по пресетам (AnalysisQueue) объявляют те, кто знает пресеты: api и pipeline.
+var Queues = []string{STTRequested, STTProgress, STTCompleted, STTFailed, AnalysisCompleted, AnalysisFailed}
 
 // STTRequest — тело события stt.requested.
 type STTRequest struct {
@@ -83,6 +93,8 @@ const (
 	CodeAudioUnreadable = "audio_unreadable"
 	CodeAudioTooLong    = "audio_too_long"
 	CodeInternal        = "internal"
+	// CodeAnalysisFailed — ни одна модель пресета не дала годного разбора; расшифровка при этом готова.
+	CodeAnalysisFailed = "analysis_failed"
 )
 
 // STTFailure — тело события stt.failed.
@@ -123,8 +135,70 @@ func DerivedPrefix(userID, recordingID uuid.UUID, version int) string {
 	return fmt.Sprintf("%sderived/v%d/", RecordingPrefix(userID, recordingID), version)
 }
 
-// ResultMessageID — message_id итогового события (stt.completed / stt.failed) для версии записи.
+// ResultMessageID — message_id итогового события (stt.completed / stt.failed / analysis.*) для версии записи.
 // Один на версию: повторная обработка того же запроса даёт тот же id, и api отсечёт дубль.
 func ResultMessageID(topic string, recordingID uuid.UUID, version int) string {
 	return fmt.Sprintf("%s:%s:v%d", topic, recordingID, version)
+}
+
+// AnalysisRequest — тело события analysis.requested.<preset>.
+type AnalysisRequest struct {
+	RecordingID uuid.UUID `json:"recording_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Version     int       `json:"version"`
+	ModelPreset string    `json:"model_preset"`
+	// TranscriptKey — принятая расшифровка (TranscriptArtifact) в S3.
+	TranscriptKey string `json:"transcript_key"`
+	// RecordedAt — когда сделана запись (или загружена, если время записи неизвестно): от неё считается
+	// «в пятницу». Timezone — IANA-пояс пользователя.
+	RecordedAt time.Time `json:"recorded_at"`
+	Timezone   string    `json:"timezone"`
+	// Categories — из чего выбирать категорию записи.
+	Categories  []string  `json:"categories"`
+	RequestedAt time.Time `json:"requested_at"`
+}
+
+// AnalysisResult — тело события analysis.completed. Разбор — в S3 по AnalysisKey (AnalysisArtifact).
+type AnalysisResult struct {
+	RecordingID uuid.UUID `json:"recording_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Version     int       `json:"version"`
+	AnalysisKey string    `json:"analysis_key"`
+	CompletedAt time.Time `json:"completed_at"`
+}
+
+// AnalysisFailure — тело события analysis.failed. Code — CodeAnalysisFailed или CodeInternal.
+type AnalysisFailure struct {
+	RecordingID uuid.UUID `json:"recording_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Version     int       `json:"version"`
+	Code        string    `json:"code"`
+	FailedAt    time.Time `json:"failed_at"`
+}
+
+// AnalysisArtifact — разбор в S3 (JSON). Пишет pipeline, читает api. Содержит данные пользователя:
+// лежит только под префиксом записи и удаляется вместе с ней.
+type AnalysisArtifact struct {
+	Title         string         `json:"title"`
+	Category      string         `json:"category"`
+	Summary       string         `json:"summary"`
+	KeyPoints     []string       `json:"key_points"`
+	Ideas         []string       `json:"ideas"`
+	Uncertainties []string       `json:"uncertainties"`
+	Tasks         []AnalysisTask `json:"tasks"`
+	// Model — фактическая модель (с учётом запасных), ModelPreset — пресет запроса.
+	Model       string `json:"model"`
+	ModelPreset string `json:"model_preset"`
+}
+
+// AnalysisTask — задача из разбора.
+type AnalysisTask struct {
+	Text     string `json:"text"`
+	Evidence string `json:"evidence"`
+	DueHint  string `json:"due_hint"`
+	// DueAt — срок, если он назван; без названного времени — 09:00 по поясу пользователя и DueHasTime=false.
+	DueAt      *time.Time `json:"due_at,omitempty"`
+	DueHasTime bool       `json:"due_has_time"`
+	// SegmentStart — начало фрагмента расшифровки, где сказано о задаче, в секундах.
+	SegmentStart *float64 `json:"segment_start,omitempty"`
 }
