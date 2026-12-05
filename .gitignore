@@ -27,6 +27,8 @@ coverage.out
 __pycache__/
 *.pyc
 .venv/
+*.egg-info/
+.pytest_cache/
 
 # Модели (скачиваются отдельно, в git не попадают)
 /models/

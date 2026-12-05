@@ -44,10 +44,11 @@
       │                      │  └─ outbox ─▶ RabbitMQ
       └─ presigned multipart PUT ─▶ S3 (SeaweedFS локально, управляемый S3 в ЕС в проде)
 
-RabbitMQ ─ stt.requested ──────▶ pipeline (Go) ─gRPC─▶ stt (Python: GigaAM / faster-whisper)
+RabbitMQ ─ stt.requested ──────▶ pipeline (Go, ffmpeg) ─gRPC─▶ stt (Python: faster-whisper, позже GigaAM)
          ─ analysis.requested ─▶ pipeline (Go) ─HTTP─▶ llama.cpp (OpenAI-совместимый, JSON Schema)
          ─ notify.requested ───▶ notifier (Go) ─▶ APNs / FCM
-            *.completed / *.failed ─▶ api (единственный владелец базы)
+            *.progress / *.completed / *.failed ─▶ api (единственный владелец базы)
+            тексты и копии для плеера — в S3 под префиксом записи, в событиях только ключи
 ```
 
 | Решение | Почему |
@@ -82,13 +83,16 @@ backend/                 один Go-модуль github.com/St1cky1/tiho-record
   internal/<service>/adapter/postgres    реализация портов; db/ — сгенерировано sqlc из queries/
   internal/<service>/testenv             для тестов: Postgres (база на тест), SeaweedFS (бакет на тест), RabbitMQ (vhost на тест)
   internal/<service>/adapter/s3          файлы в S3: presign частей, сборка, удаление по префиксу
-  internal/events/                       внутренний контракт сообщений RabbitMQ (JSON, только идентификаторы)
-  internal/platform/                     общее: разбор env, логгер, пул Postgres, миграции, топология RabbitMQ
+  internal/events/                       внутренний контракт сообщений RabbitMQ (JSON, только идентификаторы) и ключей S3
+  internal/pipeline/{domain,usecase,adapter/{s3,ffmpeg,stt,consumer},config}   конвейер; stt/sttv1 — из proto (buf)
+  internal/e2e/                          сквозной тест api + pipeline на настоящей инфраструктуре
+  internal/platform/                     общее: разбор env, логгер, пул Postgres, миграции, клиент S3,
+                                         RabbitMQ (топология, издатель, потребитель с повторами и DLQ)
   migrations/                            SQL goose, встроены в бинарник; схема для sqlc
   tools/go.mod                           закреплённые версии oapi-codegen, sqlc, golangci-lint (go tool)
-  Dockerfile                             один на все сервисы: --build-arg SERVICE=api
-proto/stt/v1/            gRPC-контракт распознавания
-ml/stt/                  Python gRPC-сервис распознавания
+  Dockerfile                             один на все сервисы, цель сборки: --target api | pipeline (с ffmpeg)
+proto/stt/v1/            gRPC-контракт распознавания (buf lint; Go — make gen, Python — make stt-gen)
+ml/stt/                  Python gRPC-сервис распознавания: tiho_stt/ (сервер, движки), stt/v1/ (сгенерировано)
 mobile/                  Expo / React Native, TypeScript
 ```
 
@@ -104,7 +108,7 @@ mobile/                  Expo / React Native, TypeScript
 - Mac M3 Pro, 18 ГБ; Go 1.27 (Homebrew), Docker Desktop, Node 26.
 - `make up` поднимает Postgres 18.7, RabbitMQ 4.4.1, SeaweedFS 4.56 (см. README).
 - Docker на Mac не видит GPU: llama.cpp и распознавание для быстрой разработки запускать нативно (Metal),
-  контейнеры ходят к ним через `host.docker.internal`. Локально — модели до ~8B; крупные (30B-A3B) — на сервере.
+  контейнеры ходят к ним через `host.docker.internal` (Docker Desktop достаёт и сервисы на 127.0.0.1 — проверено). Локально — модели до ~8B; крупные (30B-A3B) — на сервере.
 - Сервер (позже, после замеров): ориентир 8 выделенных vCPU, 32 ГБ RAM, 160 ГБ NVMe, хостинг в ЕС.
 
 ## Как работаем
@@ -138,3 +142,13 @@ mobile/                  Expo / React Native, TypeScript
 | 2026-12-05 | Ключ файла `users/{uid}/recordings/{rid}/original`, без имени файла; `rid` выдаётся при создании загрузки. Дедупликация по `sha256` — удобство, а не инвариант (индекс не уникальный: иначе нельзя восстановить из корзины запись, загруженную повторно). Закрытые загрузки (в них имя файла) удаляются через неделю, незавершённые отменяются через сутки. |
 | 2026-12-05 | События: обменник `tiho.events` (direct), quorum-очереди с DLQ `<queue>.dlq`; топологию объявляют и производитель, и потребитель. Тело — JSON из `internal/events`, только идентификаторы, версия и ключ S3. Outbox-relay: «хотя бы один раз», `message_id` = id строки outbox (для inbox потребителя), порядок внутри пачки сохраняется. `/readyz` проверяет Postgres и S3, но не RabbitMQ: благодаря outbox записи принимаются и без брокера. |
 | 2026-12-05 | `version` записи растёт при отмене, повторе и при отправке в корзину во время обработки; результат конвейера со старой версией `api` отбросит. Окончательное удаление — только из корзины: сначала файлы в S3, затем запись (если S3 недоступен, запись остаётся и удаление можно повторить). |
+| 2026-12-05 | Шаг 5 делится на 5a (распознавание, запись сразу `ready`) и 5b (разбор: `analyzing`, задачи, напоминания). |
+| 2026-12-05 | Тексты конвейера не идут через брокер: pipeline кладёт `derived/v{version}/transcript.json` и `playback.m4a` под префикс записи в S3, события несут только ключи, коды и числа. Так в RabbitMQ, DLQ и его UI нет содержимого, а удаление записи (`DeletePrefix`) стирает всё. Версия в ключе: отменённая обработка не перезапишет новую; api удаляет файлы непринятых версий и файлы, появившиеся после удаления записи. |
+| 2026-12-05 | У pipeline нет базы и inbox: результат детерминирован, `message_id` итогового события — `stt.completed:<rid>:v<version>`, дубли отсекает inbox api, а устаревшие версии — домен записи. pipeline не знает об отмене: начатое распознавание доводится до конца и отбрасывается api (отмена посреди работы — в бэклоге). Исходника нет → запрос молча отбрасывается. |
+| 2026-12-05 | Повторы — через очередь ожидания `<queue>.retry` (TTL 30 с, возврат dead-letter, at-least-once) с заголовком попытки; после последней попытки pipeline сам шлёт `stt.failed` (`internal`), в DLQ попадают только неразбираемые сообщения. Остановка сервиса возвращает начатое сообщение в очередь без засчитанной попытки. Сторож в api переводит в `error` записи, застрявшие в `transcribing` дольше `TIHO_STT_STALL_TIMEOUT` (30 мин). |
+| 2026-12-05 | gRPC STT принимает поток PCM s16le 16 кГц (готовит ffmpeg в pipeline), без доступа к S3: Python-сервис остаётся тонким и без секретов. Движок по умолчанию — faster-whisper `large-v3-turbo` (VAD и таймкоды из коробки); GigaAM — после замеров. Локально сервис слушает только 127.0.0.1 (нет авторизации). |
+| 2026-12-05 | `getPlaybackAudio` проксируется через api с одним диапазоном Range (контракт не меняется), а не редиректом на S3: плеер прислал бы в S3 и Bearer-токен. Ручка написана вне strict-сервера: свои сроки на поток (15 мин). Копия для плеера — AAC 64 кбит/с моно в M4A с faststart. |
+| 2026-12-05 | Расшифровка — в отдельной таблице `transcripts` (список записей её не читает), поиск — по названию ИЛИ по расшифровке (GIN-индексы `to_tsvector('russian', …)` на обеих таблицах); в 5b так же добавится разбор. |
+| 2026-12-05 | Генерация из proto — buf через `go tool` (закреплён в `tools/go.mod`, версия 1.74 — последняя на стабильном protobuf). Python-код генерируется grpcio-tools и тоже лежит в git; CI проверяет актуальность обоих. |
+| 2026-12-05 | Локально на Apple Silicon распознавание идёт через Metal (ctranslate2 MPS, float16): на M3 Pro в 2,4 раза быстрее CPU int8 при том же тексте (`large-v3-turbo`, 84 с речи за 9,4 с). Бэкенд экспериментальный: запасной вариант — `TIHO_STT_DEVICE=cpu`. В контейнере и на сервере — CPU int8. |
+| 2026-12-05 | ffmpeg в pipeline принимает только локальный файл (`-protocol_whitelist file`) и список аудиоконтейнеров (`-format_whitelist`: MP4/M4A/3GP, WebM/MKV, OGG, WAV/W64, MP3, FLAC, AAC, CAF, AMR, AIFF). Чужой файл не доходит до сотен редких демультиплексоров, а мусор не декодируется в шум (ffmpeg 6.x узнавал в тексте «сырой» AMR). Новый формат — добавить в список и в тест. |

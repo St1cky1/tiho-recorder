@@ -1,0 +1,10 @@
+# Go-код из proto/ (клиент распознавания и сервер для тестов). Запуск: make gen.
+# Плагины закреплены в tools/go.mod и запускаются через go tool, как и сам buf.
+version: v2
+plugins:
+  - local: [go, tool, -modfile=tools/go.mod, protoc-gen-go]
+    out: .
+    opt: module=github.com/St1cky1/tiho-recorder/backend
+  - local: [go, tool, -modfile=tools/go.mod, protoc-gen-go-grpc]
+    out: .
+    opt: module=github.com/St1cky1/tiho-recorder/backend

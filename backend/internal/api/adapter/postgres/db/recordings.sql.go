@@ -40,7 +40,7 @@ const createRecording = `-- name: CreateRecording :one
 INSERT INTO recordings (id, user_id, title, source, filename, content_type, bytes, sha256,
                         duration_seconds, recorded_at, model_preset, s3_key)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at
+RETURNING id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at, progress, playback_key, playback_bytes, peaks
 `
 
 type CreateRecordingParams struct {
@@ -99,6 +99,10 @@ func (q *Queries) CreateRecording(ctx context.Context, arg CreateRecordingParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Progress,
+		&i.PlaybackKey,
+		&i.PlaybackBytes,
+		&i.Peaks,
 	)
 	return i, err
 }
@@ -198,6 +202,18 @@ func (q *Queries) DeleteClosedUploads(ctx context.Context, closedAt *time.Time) 
 	return result.RowsAffected(), nil
 }
 
+const deleteOldInbox = `-- name: DeleteOldInbox :execrows
+DELETE FROM inbox WHERE processed_at < $1
+`
+
+func (q *Queries) DeleteOldInbox(ctx context.Context, processedAt time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldInbox, processedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deletePublishedOutbox = `-- name: DeletePublishedOutbox :execrows
 DELETE FROM outbox WHERE published_at < $1
 `
@@ -242,7 +258,7 @@ func (q *Queries) DeleteUploadsForRecording(ctx context.Context, arg DeleteUploa
 }
 
 const findRecordingBySHA256 = `-- name: FindRecordingBySHA256 :one
-SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at FROM recordings WHERE user_id = $1 AND sha256 = $2 AND deleted_at IS NULL
+SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at, progress, playback_key, playback_bytes, peaks FROM recordings WHERE user_id = $1 AND sha256 = $2 AND deleted_at IS NULL
 ORDER BY created_at LIMIT 1
 `
 
@@ -278,12 +294,16 @@ func (q *Queries) FindRecordingBySHA256(ctx context.Context, arg FindRecordingBy
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Progress,
+		&i.PlaybackKey,
+		&i.PlaybackBytes,
+		&i.Peaks,
 	)
 	return i, err
 }
 
 const getRecording = `-- name: GetRecording :one
-SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at FROM recordings WHERE id = $1 AND user_id = $2
+SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at, progress, playback_key, playback_bytes, peaks FROM recordings WHERE id = $1 AND user_id = $2
 `
 
 type GetRecordingParams struct {
@@ -318,12 +338,16 @@ func (q *Queries) GetRecording(ctx context.Context, arg GetRecordingParams) (Rec
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Progress,
+		&i.PlaybackKey,
+		&i.PlaybackBytes,
+		&i.Peaks,
 	)
 	return i, err
 }
 
 const getRecordingForUpdate = `-- name: GetRecordingForUpdate :one
-SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at FROM recordings WHERE id = $1 AND user_id = $2 FOR UPDATE
+SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at, progress, playback_key, playback_bytes, peaks FROM recordings WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type GetRecordingForUpdateParams struct {
@@ -358,6 +382,28 @@ func (q *Queries) GetRecordingForUpdate(ctx context.Context, arg GetRecordingFor
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Progress,
+		&i.PlaybackKey,
+		&i.PlaybackBytes,
+		&i.Peaks,
+	)
+	return i, err
+}
+
+const getTranscript = `-- name: GetTranscript :one
+SELECT recording_id, text, language, model, segments, created_at FROM transcripts WHERE recording_id = $1
+`
+
+func (q *Queries) GetTranscript(ctx context.Context, recordingID uuid.UUID) (Transcript, error) {
+	row := q.db.QueryRow(ctx, getTranscript, recordingID)
+	var i Transcript
+	err := row.Scan(
+		&i.RecordingID,
+		&i.Text,
+		&i.Language,
+		&i.Model,
+		&i.Segments,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -473,6 +519,26 @@ func (q *Queries) GetUploadForUpdate(ctx context.Context, arg GetUploadForUpdate
 	return i, err
 }
 
+const insertInbox = `-- name: InsertInbox :execrows
+
+INSERT INTO inbox (message_id, topic) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type InsertInboxParams struct {
+	MessageID string
+	Topic     string
+}
+
+// ─── inbox
+// 0 строк — событие уже обработано.
+func (q *Queries) InsertInbox(ctx context.Context, arg InsertInboxParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertInbox, arg.MessageID, arg.Topic)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertOutbox = `-- name: InsertOutbox :exec
 
 INSERT INTO outbox (topic, payload) VALUES ($1, $2)
@@ -490,14 +556,17 @@ func (q *Queries) InsertOutbox(ctx context.Context, arg InsertOutboxParams) erro
 }
 
 const listRecordings = `-- name: ListRecordings :many
-SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at FROM recordings
+SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at, progress, playback_key, playback_bytes, peaks FROM recordings
 WHERE user_id = $1
   AND ($2::timestamptz IS NOT NULL OR (deleted_at IS NOT NULL) = $3::bool)
   AND ($2::timestamptz IS NULL OR updated_at > $2)
   AND ($4::text IS NULL OR category = $4)
   AND ($5::bool IS NULL OR favorite = $5)
   AND ($6::text IS NULL OR status = $6)
-  AND ($7::text IS NULL OR to_tsvector('russian', title) @@ websearch_to_tsquery('russian', $7))
+  AND ($7::text IS NULL
+       OR to_tsvector('russian', title) @@ websearch_to_tsquery('russian', $7)
+       OR EXISTS (SELECT 1 FROM transcripts t WHERE t.recording_id = recordings.id
+                  AND to_tsvector('russian', t.text) @@ websearch_to_tsquery('russian', $7)))
   AND ($8::timestamptz IS NULL
        OR (created_at, id) < ($8::timestamptz, $9::uuid))
 ORDER BY created_at DESC, id DESC
@@ -563,6 +632,10 @@ func (q *Queries) ListRecordings(ctx context.Context, arg ListRecordingsParams) 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.Progress,
+			&i.PlaybackKey,
+			&i.PlaybackBytes,
+			&i.Peaks,
 		); err != nil {
 			return nil, err
 		}
@@ -615,6 +688,65 @@ func (q *Queries) LockExpiredUploads(ctx context.Context, arg LockExpiredUploads
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.ClosedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockStalledTranscriptions = `-- name: LockStalledTranscriptions :many
+SELECT id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at, progress, playback_key, playback_bytes, peaks FROM recordings WHERE status = 'transcribing' AND updated_at < $1
+ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED
+`
+
+type LockStalledTranscriptionsParams struct {
+	UpdatedAt time.Time
+	Limit     int32
+}
+
+// Распознавания, которые давно не подают признаков жизни; SKIP LOCKED — копии api не мешают друг другу.
+func (q *Queries) LockStalledTranscriptions(ctx context.Context, arg LockStalledTranscriptionsParams) ([]Recording, error) {
+	rows, err := q.db.Query(ctx, lockStalledTranscriptions, arg.UpdatedAt, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Recording{}
+	for rows.Next() {
+		var i Recording
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Status,
+			&i.Version,
+			&i.Title,
+			&i.TitleManual,
+			&i.Category,
+			&i.CategoryManual,
+			&i.Favorite,
+			&i.Source,
+			&i.Filename,
+			&i.ContentType,
+			&i.Bytes,
+			&i.Sha256,
+			&i.DurationSeconds,
+			&i.RecordedAt,
+			&i.ModelPreset,
+			&i.S3Key,
+			&i.ErrorCode,
+			&i.ErrorMessage,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.Progress,
+			&i.PlaybackKey,
+			&i.PlaybackBytes,
+			&i.Peaks,
 		); err != nil {
 			return nil, err
 		}
@@ -689,7 +821,7 @@ func (q *Queries) MarkOutboxPublished(ctx context.Context, arg MarkOutboxPublish
 
 const recordingStats = `-- name: RecordingStats :many
 
-SELECT user_id, count(*)::int AS recordings, coalesce(sum(bytes), 0)::bigint AS bytes
+SELECT user_id, count(*)::int AS recordings, coalesce(sum(bytes + coalesce(playback_bytes, 0)), 0)::bigint AS bytes
 FROM recordings
 WHERE $1::uuid IS NULL OR user_id = $1
 GROUP BY user_id
@@ -733,23 +865,33 @@ UPDATE recordings SET
     favorite        = $7,
     error_code      = $8,
     error_message   = $9,
-    deleted_at      = $10
-WHERE id = $11
-RETURNING id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at
+    deleted_at      = $10,
+    duration_seconds = $11,
+    progress        = $12,
+    playback_key    = $13,
+    playback_bytes  = $14,
+    peaks           = $15
+WHERE id = $16
+RETURNING id, user_id, status, version, title, title_manual, category, category_manual, favorite, source, filename, content_type, bytes, sha256, duration_seconds, recorded_at, model_preset, s3_key, error_code, error_message, created_at, updated_at, deleted_at, progress, playback_key, playback_bytes, peaks
 `
 
 type SaveRecordingParams struct {
-	Status         string
-	Version        int32
-	Title          string
-	TitleManual    bool
-	Category       string
-	CategoryManual bool
-	Favorite       bool
-	ErrorCode      *string
-	ErrorMessage   *string
-	DeletedAt      *time.Time
-	ID             uuid.UUID
+	Status          string
+	Version         int32
+	Title           string
+	TitleManual     bool
+	Category        string
+	CategoryManual  bool
+	Favorite        bool
+	ErrorCode       *string
+	ErrorMessage    *string
+	DeletedAt       *time.Time
+	DurationSeconds *float32
+	Progress        *float32
+	PlaybackKey     *string
+	PlaybackBytes   *int64
+	Peaks           []float32
+	ID              uuid.UUID
 }
 
 // Сохраняет состояние записи, вычисленное доменом (переходы статусов проверяет domain.Recording).
@@ -765,6 +907,11 @@ func (q *Queries) SaveRecording(ctx context.Context, arg SaveRecordingParams) (R
 		arg.ErrorCode,
 		arg.ErrorMessage,
 		arg.DeletedAt,
+		arg.DurationSeconds,
+		arg.Progress,
+		arg.PlaybackKey,
+		arg.PlaybackBytes,
+		arg.Peaks,
 		arg.ID,
 	)
 	var i Recording
@@ -792,8 +939,41 @@ func (q *Queries) SaveRecording(ctx context.Context, arg SaveRecordingParams) (R
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.Progress,
+		&i.PlaybackKey,
+		&i.PlaybackBytes,
+		&i.Peaks,
 	)
 	return i, err
+}
+
+const upsertTranscript = `-- name: UpsertTranscript :exec
+
+INSERT INTO transcripts (recording_id, text, language, model, segments)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (recording_id) DO UPDATE SET
+    text = EXCLUDED.text, language = EXCLUDED.language, model = EXCLUDED.model,
+    segments = EXCLUDED.segments, created_at = now()
+`
+
+type UpsertTranscriptParams struct {
+	RecordingID uuid.UUID
+	Text        string
+	Language    string
+	Model       string
+	Segments    []byte
+}
+
+// ─── расшифровки
+func (q *Queries) UpsertTranscript(ctx context.Context, arg UpsertTranscriptParams) error {
+	_, err := q.db.Exec(ctx, upsertTranscript,
+		arg.RecordingID,
+		arg.Text,
+		arg.Language,
+		arg.Model,
+		arg.Segments,
+	)
+	return err
 }
 
 const userDefaultPreset = `-- name: UserDefaultPreset :one

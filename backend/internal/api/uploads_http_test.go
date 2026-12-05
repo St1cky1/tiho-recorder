@@ -182,7 +182,7 @@ func TestOutboxPublishesToRabbitMQ(t *testing.T) {
 	}
 	recID := r.body["recording"].(map[string]any)["id"].(string)
 
-	pub := rabbitmq.NewPublisher(url)
+	pub := rabbitmq.NewPublisher(url, "tiho-api")
 	t.Cleanup(func() { _ = pub.Close() })
 	relay := usecase.NewOutboxRelay(store.Outbox(), pub, nil)
 	if n, err := relay.PublishBatch(ctx, 10); n != 1 || err != nil {

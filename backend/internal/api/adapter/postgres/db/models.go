@@ -17,6 +17,12 @@ type AuthAttempt struct {
 	CreatedAt time.Time
 }
 
+type Inbox struct {
+	MessageID   string
+	Topic       string
+	ProcessedAt time.Time
+}
+
 type LoginCode struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID
@@ -61,6 +67,10 @@ type Recording struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	DeletedAt       *time.Time
+	Progress        *float32
+	PlaybackKey     *string
+	PlaybackBytes   *int64
+	Peaks           []float32
 }
 
 type Registration struct {
@@ -88,6 +98,15 @@ type Session struct {
 	LastUsedAt time.Time
 	ExpiresAt  time.Time
 	RevokedAt  *time.Time
+}
+
+type Transcript struct {
+	RecordingID uuid.UUID
+	Text        string
+	Language    string
+	Model       string
+	Segments    []byte
+	CreatedAt   time.Time
 }
 
 type Upload struct {

@@ -26,7 +26,10 @@ WHERE user_id = sqlc.arg('user_id')
   AND (sqlc.narg('category')::text IS NULL OR category = sqlc.narg('category'))
   AND (sqlc.narg('favorite')::bool IS NULL OR favorite = sqlc.narg('favorite'))
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
-  AND (sqlc.narg('q')::text IS NULL OR to_tsvector('russian', title) @@ websearch_to_tsquery('russian', sqlc.narg('q')))
+  AND (sqlc.narg('q')::text IS NULL
+       OR to_tsvector('russian', title) @@ websearch_to_tsquery('russian', sqlc.narg('q'))
+       OR EXISTS (SELECT 1 FROM transcripts t WHERE t.recording_id = recordings.id
+                  AND to_tsvector('russian', t.text) @@ websearch_to_tsquery('russian', sqlc.narg('q'))))
   AND (sqlc.narg('cursor_created_at')::timestamptz IS NULL
        OR (created_at, id) < (sqlc.narg('cursor_created_at')::timestamptz, sqlc.narg('cursor_id')::uuid))
 ORDER BY created_at DESC, id DESC
@@ -44,9 +47,40 @@ UPDATE recordings SET
     favorite        = sqlc.arg('favorite'),
     error_code      = sqlc.narg('error_code'),
     error_message   = sqlc.narg('error_message'),
-    deleted_at      = sqlc.narg('deleted_at')
+    deleted_at      = sqlc.narg('deleted_at'),
+    duration_seconds = sqlc.narg('duration_seconds'),
+    progress        = sqlc.narg('progress'),
+    playback_key    = sqlc.narg('playback_key'),
+    playback_bytes  = sqlc.narg('playback_bytes'),
+    peaks           = sqlc.arg('peaks')
 WHERE id = sqlc.arg('id')
 RETURNING *;
+
+-- Распознавания, которые давно не подают признаков жизни; SKIP LOCKED — копии api не мешают друг другу.
+-- name: LockStalledTranscriptions :many
+SELECT * FROM recordings WHERE status = 'transcribing' AND updated_at < $1
+ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED;
+
+-- ─── расшифровки
+
+-- name: UpsertTranscript :exec
+INSERT INTO transcripts (recording_id, text, language, model, segments)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (recording_id) DO UPDATE SET
+    text = EXCLUDED.text, language = EXCLUDED.language, model = EXCLUDED.model,
+    segments = EXCLUDED.segments, created_at = now();
+
+-- name: GetTranscript :one
+SELECT * FROM transcripts WHERE recording_id = $1;
+
+-- ─── inbox
+
+-- 0 строк — событие уже обработано.
+-- name: InsertInbox :execrows
+INSERT INTO inbox (message_id, topic) VALUES ($1, $2) ON CONFLICT DO NOTHING;
+
+-- name: DeleteOldInbox :execrows
+DELETE FROM inbox WHERE processed_at < $1;
 
 -- name: DeleteRecording :execrows
 DELETE FROM recordings WHERE id = $1 AND user_id = $2;
@@ -110,7 +144,7 @@ DELETE FROM outbox WHERE published_at < $1;
 -- ─── метаданные для админки
 
 -- name: RecordingStats :many
-SELECT user_id, count(*)::int AS recordings, coalesce(sum(bytes), 0)::bigint AS bytes
+SELECT user_id, count(*)::int AS recordings, coalesce(sum(bytes + coalesce(playback_bytes, 0)), 0)::bigint AS bytes
 FROM recordings
 WHERE sqlc.narg('user_id')::uuid IS NULL OR user_id = sqlc.narg('user_id')
 GROUP BY user_id;

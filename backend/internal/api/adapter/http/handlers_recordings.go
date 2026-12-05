@@ -189,6 +189,10 @@ func toRecordingSummary(r domain.Recording) oapi.RecordingSummary {
 	bytes := int(r.Bytes)
 	filename := r.Filename
 	source := oapi.RecordingSummarySource(r.Source)
+	peaks := r.Peaks
+	if peaks == nil {
+		peaks = []float32{}
+	}
 	return oapi.RecordingSummary{
 		Id:              r.ID,
 		Title:           r.Title,
@@ -200,8 +204,9 @@ func toRecordingSummary(r domain.Recording) oapi.RecordingSummary {
 		DeletedAt:       r.DeletedAt,
 		RecordedAt:      r.RecordedAt,
 		Version:         r.Version,
-		AudioReady:      false, // копия для плеера появится на шаге 5
-		Peaks:           []float32{},
+		AudioReady:      r.PlaybackKey != nil,
+		Peaks:           peaks,
+		Progress:        r.Progress,
 		DurationSeconds: r.DurationSeconds,
 		Bytes:           &bytes,
 		Filename:        &filename,
@@ -210,14 +215,15 @@ func toRecordingSummary(r domain.Recording) oapi.RecordingSummary {
 	}
 }
 
-func toRecordingDetail(r domain.Recording) oapi.RecordingDetail {
-	s := toRecordingSummary(r)
-	source := oapi.RecordingDetailSource(r.Source)
-	return oapi.RecordingDetail{
+func toRecordingDetail(d domain.RecordingDetail) oapi.RecordingDetail {
+	s := toRecordingSummary(d.Recording)
+	source := oapi.RecordingDetailSource(d.Source)
+	out := oapi.RecordingDetail{
 		Id:              s.Id,
 		Title:           s.Title,
 		Category:        s.Category,
 		Status:          s.Status,
+		Progress:        s.Progress,
 		Favorite:        s.Favorite,
 		CreatedAt:       s.CreatedAt,
 		UpdatedAt:       s.UpdatedAt,
@@ -235,6 +241,18 @@ func toRecordingDetail(r domain.Recording) oapi.RecordingDetail {
 		Segments:        []oapi.Segment{},
 		Tasks:           []oapi.Task{},
 	}
+	if t := d.Transcript; t != nil {
+		out.Transcript = t.Text
+		if t.Language != "" {
+			lang := t.Language
+			out.Language = &lang
+		}
+		out.Segments = make([]oapi.Segment, len(t.Segments))
+		for i, seg := range t.Segments {
+			out.Segments[i] = oapi.Segment{Start: float32(seg.Start), End: float32(seg.End), Text: seg.Text}
+		}
+	}
+	return out
 }
 
 func toProcessingError(r domain.Recording) *oapi.ProcessingError {

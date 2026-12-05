@@ -18,7 +18,7 @@
       │                      │  └─ outbox ─▶ RabbitMQ
       └─ presigned multipart PUT ─▶ S3 (SeaweedFS локально)
                                               │
-RabbitMQ ─ stt.requested ──────▶ pipeline (Go) ─gRPC─▶ stt (Python: GigaAM / faster-whisper)
+RabbitMQ ─ stt.requested ──────▶ pipeline (Go, ffmpeg) ─gRPC─▶ stt (Python: faster-whisper)
          ─ analysis.requested ─▶ pipeline (Go) ─HTTP─▶ llama.cpp (своя LLM)
          ─ notify.requested ───▶ notifier (Go) ─▶ APNs / FCM
             результаты ─▶ api (единственный владелец базы)
@@ -40,9 +40,9 @@ RabbitMQ ─ stt.requested ──────▶ pipeline (Go) ─gRPC─▶ stt
 contracts/openapi.yaml   публичный REST-контракт (мобильное приложение и админка)
 deploy/                  Docker Compose и конфиги инфраструктуры
 docs/                    документы и дизайн
-backend/                 Go-сервисы: api (шаг 2), pipeline, notifier
-proto/                   gRPC-контракты                  (шаг 5)
-ml/stt/                  сервис распознавания на Python   (шаг 5)
+backend/                 Go-сервисы: api, pipeline, позже notifier
+proto/                   gRPC-контракты
+ml/stt/                  сервис распознавания на Python
 mobile/                  Expo-приложение                 (шаг 6)
 ```
 
@@ -86,8 +86,26 @@ make admin cmd="create-user -name Админ -role admin"   # первый ад�
 файлов задай `TIHO_S3_PUBLIC_ENDPOINT=http://<LAN-адрес>:8333`: телефон грузит аудио прямо в S3 по подписанным URL.
 
 Загрузка записи: `POST /api/v1/uploads` → `PUT` частей по выданным URL → `POST /api/v1/uploads/{id}/complete`.
-Запись встаёт в `queued`, событие `stt.requested` уходит в RabbitMQ через outbox (его обработает `pipeline` на шаге 5).
-Инструменты (oapi-codegen, sqlc, golangci-lint) закреплены в `backend/tools/go.mod` и ставятся сами при первом вызове.
+Запись встаёт в `queued`, событие `stt.requested` уходит в RabbitMQ через outbox, дальше её обрабатывает `pipeline`.
+Инструменты (oapi-codegen, sqlc, buf, golangci-lint) закреплены в `backend/tools/go.mod` и ставятся сами при первом вызове.
+
+### Распознавание: pipeline и ml/stt
+
+Нужны ffmpeg (`brew install ffmpeg`) и Python 3.10+. Распознавание на Mac запускается нативно: Docker не видит GPU,
+а нативный процесс быстрее.
+
+```sh
+make stt-setup                       # venv в ml/stt/.venv, gRPC, faster-whisper
+make stt-run                         # :50051; модель (large-v3-turbo, ~1,6 ГБ) скачается при первом запуске
+TIHO_STT_MODEL=small make stt-run    # модель поменьше для быстрых проверок
+make run-pipeline                    # pipeline нативно (или make stack — в контейнере)
+make stt-test                        # тесты сервиса без модели
+```
+
+Путь записи: `stt.requested` → pipeline скачивает исходник из S3 → ffmpeg делает PCM 16 кГц для распознавания
+и AAC-копию для плеера → STT по gRPC → расшифровка в S3 → `stt.completed` → api: статус `ready`, расшифровка,
+поиск, `GET /api/v1/recordings/{id}/audio` с Range. Прогресс виден в поле `progress` записи (`transcribing`).
+Неудачные попытки повторяются через 30 с (`TIHO_MAX_ATTEMPTS`), после последней запись получает `error`.
 
 Все пароли в репозитории — только для локальной разработки. Переопределить: `cp deploy/.env.example deploy/.env`.
 

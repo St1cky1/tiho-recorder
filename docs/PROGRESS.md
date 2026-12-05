@@ -5,7 +5,8 @@
 
 ## Сейчас
 
-**Следующий шаг: 5 — конвейер обработки.** Начинать с ветки от свежего `main` (после мерджа PR #5).
+**Шаг 5a (распознавание) — готов, проверен вживую, PR открывается из ветки `feat/stt`.**
+**Следующий шаг: 5b — разбор, задачи, напоминания** (план ниже).
 
 ## План
 
@@ -15,31 +16,76 @@
 | 2 | Скелет `api`: chi, конфиг, логи, health, миграции, интеграционные тесты, CI | ✅ [PR #3](https://github.com/St1cky1/tiho-recorder/pull/3) |
 | 3 | Авторизация: коды приглашения, сеансы, заявки, CLI админа | ✅ [PR #4](https://github.com/St1cky1/tiho-recorder/pull/4) |
 | 4 | Загрузка: presigned multipart в S3, записи, outbox → RabbitMQ | ✅ [PR #5](https://github.com/St1cky1/tiho-recorder/pull/5) |
-| 5 | `pipeline` + gRPC-сервис распознавания + llama.cpp, задачи и напоминания | ⏭ следующий |
+| 5a | `pipeline` + gRPC-сервис распознавания, копия для плеера, расшифровка, поиск | ✅ ветка `feat/stt` |
+| 5b | Разбор (llama.cpp), задачи, напоминания, `reanalyze`, `export`, `listModels` | ⏭ следующий |
 | 6 | Мобильное приложение (Expo) по мудборду | |
 | 7 | Наблюдаемость, `notifier`, деплой по тегу на сервер в ЕС | |
 
-## Шаг 5 · что сделать
+### Шаг 5b · план
 
-Большой шаг; делить на две PR: **5a — распознавание**, **5b — разбор, задачи, напоминания**.
-
-1. **Контракты.** `proto/stt/v1`: потоковый `Transcribe` (ключ S3 или поток байтов → сегменты с прогрессом).
-   В `internal/events`: `stt.completed` / `stt.failed`, `analysis.requested` / `analysis.completed` / `analysis.failed`
-   (только идентификаторы, версия, ключи S3; тексты — в S3 или в теле `*.completed` для `api`, решить в начале шага).
-2. **`pipeline` (Go):** потребитель `stt.requested` (prefetch=1, ack после обработки, повтор с задержкой, после N
-   попыток — DLQ), inbox по `message_id`. Запись удалена или `version` устарела → сообщение подтверждается и
-   отбрасывается (так уже будет с событием, опубликованным до удаления записи).
-3. **ffmpeg:** нормализация в 16 кГц моно для распознавания, копия для плеера (`audio_ready`) и `peaks` для волны,
-   точная длительность и проверка `max_duration_seconds` (`audio_too_long`).
-4. **`ml/stt` (Python):** тонкий gRPC-сервис, GigaAM или faster-whisper; локально — нативно на Mac (Metal/CPU).
-5. **`api`:** потребитель `*.completed` / `*.failed`: статусы `transcribing` → `analyzing` → `ready` / `error`,
-   сегменты и расшифровка в базе, поиск по расшифровке и разбору (расширить индекс `to_tsvector`).
-   Ручки `getPlaybackAudio`, `reanalyzeRecording`, `exportRecording`, `listTasks`, `patchTask`, `listIdeas`, `listModels`.
-6. **Разбор (5b):** llama.cpp по JSON Schema, пресеты `fast`/`smart` с запасными; задачи со ссылкой на момент
-   (`segment_start`), напоминания относительно `recorded_at` и часового пояса. Ручные `title`/`category` не трогать.
-7. **Тесты:** конвейер на вымышленных синтетических записях (TTS или тон), фейковый STT-сервер по gRPC в тестах.
+1. **События:** `analysis.requested` (api → pipeline: id, версия, пресет, ключ расшифровки), `analysis.completed`
+   (ключ `derived/v{n}/analysis.json`, фактическая модель), `analysis.failed`. Тексты — снова в S3.
+2. **api:** `stt.completed` → `analyzing` + `analysis.requested` в outbox (а не `ready`). `retry` при готовой расшифровке
+   идёт сразу в разбор; `transcript_available` в `ProcessingError`. Таблицы `analyses`, `tasks` (`segment_start`),
+   `ideas`; поиск по разбору. Ручные `title`/`category` не перезаписываются.
+3. **pipeline:** клиент llama.cpp (OpenAI-совместимый `/v1/chat/completions`, `response_format` с JSON Schema),
+   пресеты `fast`/`smart` с цепочкой запасных (`TIHO_MODEL_PRESETS`-конфиг на стороне pipeline), невалидный JSON →
+   следующая модель. Расшифровка в промпте — недоверенные данные, без инструментов.
+4. **Напоминания:** срок из `due_hint` в дату относительно `recorded_at` и часового пояса пользователя (пояс — в событии).
+   Контракт: сущность напоминания и ссылка задачи на момент (`segment_start`) — сначала в `openapi.yaml`.
+5. **Ручки:** `reanalyzeRecording`, `exportRecording`, `listTasks`, `patchTask`, `listIdeas`, `listModels`
+   (`available` — по числу потребителей очереди).
+6. **Тесты:** фейковый llama.cpp по HTTP; сквозной тест до задач.
+7. **Мелкие сегменты для «▶ 0:41».** На короткой записи faster-whisper отдаёт один сегмент на 10 с; для ссылок задач
+   на момент включить `word_timestamps` и резать сегменты по предложениям (или давать LLM время слов).
 
 ## Сделано
+
+### Шаг 5a · 2026-12-05 · ветка `feat/stt`
+- **Контракты.** `proto/stt/v1`: двунаправленный поток `Transcribe` (config, затем PCM s16le 16 кГц частями →
+  прогресс, сегменты, `done`; ошибки — статусы gRPC). buf lint, генерация Go через `go tool buf` (закреплён
+  в `tools/go.mod`), Python — grpcio-tools. `internal/events`: `stt.progress`, `stt.completed`, `stt.failed`,
+  `TranscriptArtifact` и раскладка ключей S3 (`RecordingPrefix`, `DerivedPrefix`, `ResultMessageID`).
+- **platform.** RabbitMQ: очереди ожидания `<queue>.retry` (TTL 30 с, возврат dead-letter, at-least-once),
+  потребитель с ack после обработки, prefetch, номером попытки, DLQ, переподключением и возвратом сообщения при
+  остановке; издатель с именем сервиса. Общий клиент S3 (`platform/s3`), адаптер api переведён на него.
+- **`pipeline` (Go, новый сервис).** Чистая архитектура: `domain` (окончательные ошибки, волна RMS на 80 точек),
+  `usecase.Transcriber` (S3 → ffmpeg → копия для плеера → STT → расшифровка в S3 → `stt.completed`; прогресс не
+  чаще 2 с; последняя попытка → `stt.failed internal`), адаптеры `s3`, `ffmpeg` (один проход: PCM + AAC 64k M4A,
+  читает не больше лимита+1 с, теги файла не логируются), `stt` (gRPC-клиент), `consumer`. `/readyz` и
+  `pipeline healthcheck`. Образ — цель `pipeline` (Alpine 3.25 + ffmpeg, 209 МБ).
+- **`ml/stt` (Python).** Тонкий gRPC-сервер, движок faster-whisper (VAD, `condition_on_previous_text=False`),
+  слот на одно распознавание, лимит длины, ошибки модели → `INTERNAL` без текста. Логи JSON только с id и числами.
+  pytest на фейковом движке (10 тестов). Dockerfile (CPU, модель в томе `/models`).
+- **`api`.** Миграция `00004_transcripts`: в `recordings` — `progress`, `playback_key`, `playback_bytes`, `peaks`;
+  таблицы `transcripts` (GIN-индекс для поиска) и `inbox`. Домен: `TranscriptionProgress` (не убывает),
+  `CompleteTranscription` (пусто → `no_speech`, но плеер остаётся), `FailTranscription`, `Stall`. `usecase.Processing`:
+  inbox, проверка версии и статуса, чтение расшифровки из S3, уборка файлов непринятых версий и файлов удалённых
+  записей, сторож зависших распознаваний, чистка inbox. Потребители трёх очередей в `api serve`, корректная остановка.
+  HTTP: карточка с расшифровкой и сегментами (во всех ответах `RecordingDetail`), `audio_ready`, `peaks`, `progress`,
+  поиск по расшифровке, `getPlaybackAudio` с Range (200/206/416). Новые переменные: `TIHO_STT_STALL_TIMEOUT`,
+  `TIHO_EVENT_ATTEMPTS`; у pipeline — `TIHO_STT_ADDR`, `TIHO_STT_LANGUAGE`, `TIHO_MAX_ATTEMPTS`, `TIHO_CONCURRENCY`,
+  `TIHO_FFMPEG_PATH`, `TIHO_WORK_DIR`, `TIHO_HEALTH_ADDR`.
+- **Сборка.** Dockerfile с целями `api`/`pipeline`; Compose: сервис `pipeline`, `stt` под профилем `stt`. Makefile:
+  `run-pipeline`, `proto-lint`, `stt-setup|run|test|gen`, `gen` включает buf. CI: ffmpeg в тестах, buf lint и
+  актуальность protobuf-кода, сборка обоих образов; новый workflow `ml-stt` (pytest, актуальность кода, образ).
+- **Тесты.** Домен api и pipeline; ffmpeg на синтетическом тоне (WAV, AAC, Opus, слишком длинный, битый файл);
+  gRPC-клиент против фейкового сервера (`stttest`); сценарий `Transcriber` с фейками; потребитель на настоящем
+  RabbitMQ (повтор с задержкой, DLQ, возврат при остановке); `Processing` на Postgres + SeaweedFS (принятие,
+  дубли, устаревшие версии, сбои, сироты, сторож, удаление стирает всё); **сквозной** `internal/e2e`: HTTP-загрузка
+  → outbox → RabbitMQ → pipeline (настоящий ffmpeg, фейковый STT) → api → карточка, поиск, плеер с Range, удаление;
+  в логах нет текста и имени файла. `go test -race ./...` зелёный; мутации (снять проверку версии, не удалять файлы
+  непринятой версии) тесты ловят.
+- **Вживую** (`make stack` + `make stt-run`, `large-v3-turbo`, синтетическая речь `say -v Milena`, вымышленный текст):
+  контейнер pipeline достаёт нативный STT на 127.0.0.1 через `host.docker.internal`; 10,5 с речи → `ready`,
+  расшифровка дословная (ё → е), поиск «хлеба» находит «хлеб», плеер 206/200; 83,6 с «планёрки» → 24 сегмента,
+  прогресс в API. Скорость на M3 Pro: CPU int8 — 22,5 с (3,7× реального времени), **MPS float16 — 9,4 с (≈9×)**
+  при том же тексте → MPS по умолчанию в `make stt-run` на Apple Silicon. STT выключен → попытка уходит в повтор,
+  после подъёма запись готова через ~33 с. В логах api, pipeline и stt нет текста, имени файла, подписей и токенов.
+  Модель качается ~1,6 ГБ один раз (первый запуск 165 с, дальше загрузка 3 с). Образ `ml/stt` собирается (617 МБ, nonroot).
+- Сторонние логгеры STT (faster-whisper, httpx) ограничены WARNING: на DEBUG они могут вывести данные.
+- ffmpeg открывает исходник только как локальный файл и только в списке аудиоконтейнеров (MP4/M4A/3GP, WebM/MKV,
+  OGG, WAV, MP3, FLAC, AAC, CAF, AMR, AIFF). Нашлось в CI: ffmpeg 6.1 узнавал в мусоре «сырой» AMR и отдавал шум.
 
 ### Шаг 4 · 2026-12-05 · [PR #5](https://github.com/St1cky1/tiho-recorder/pull/5)
 - Контракт 0.4.0: `POST /uploads`, `GET`/`DELETE /uploads/{id}`, `POST /uploads/{id}/complete`; убраны
@@ -114,7 +160,12 @@
   запас 30 с; если серверы разъедутся сильнее, брать `now()` из базы.
 - Дедупликация по `sha256` не защищена от гонки: два одновременных `complete` одного файла с разными ключами
   создадут две записи. Для закрытой группы терпимо.
-- Сообщение в очереди может пережить удаление записи (опубликовано раньше): `pipeline` должен молча его отбросить.
+- Отмена записи не останавливает уже идущее распознавание: pipeline доводит его до конца, api отбрасывает результат.
+  Для длинных записей — событие отмены (fanout) или внутренняя ручка «жива ли версия» перед распознаванием.
+- Прогресс пишется в базу каждые ~2 с на запись (и двигает `updated_at` для опроса списка). При десятках
+  одновременных распознаваний — копить прогресс в памяти/Redis.
+- `storage_bytes` в админке считает исходник и копию для плеера, но не расшифровку в S3.
+- Python-сервис без gRPC health checking: `listModels.available` (5b) пока брать из числа потребителей очереди.
 - Квота хранилища на пользователя пока не считается (только лимит размера файла).
 - Лимиты попыток входа в Postgres (`auth_attempts`); Redis — если станет узким местом.
 

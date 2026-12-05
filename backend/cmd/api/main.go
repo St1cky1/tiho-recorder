@@ -15,10 +15,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata" // в distroless нет базы часовых поясов, а она нужна для проверки timezone пользователя
 
+	"github.com/St1cky1/tiho-recorder/backend/internal/api/adapter/consumer"
 	httpadapter "github.com/St1cky1/tiho-recorder/backend/internal/api/adapter/http"
 	pgrepo "github.com/St1cky1/tiho-recorder/backend/internal/api/adapter/postgres"
 	s3store "github.com/St1cky1/tiho-recorder/backend/internal/api/adapter/s3"
@@ -87,7 +89,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		AccessKey:      cfg.S3AccessKey,
 		SecretKey:      cfg.S3SecretKey,
 	})
-	publisher := rabbitmq.NewPublisher(cfg.RabbitMQURL)
+	publisher := rabbitmq.NewPublisher(cfg.RabbitMQURL, "tiho-api")
 	defer func() { _ = publisher.Close() }()
 
 	system := usecase.NewSystem(pool, cfg.RegistrationMode, usecase.Limits{
@@ -107,8 +109,16 @@ func serve(ctx context.Context, cfg config.Config) error {
 		GetURLTTL:    5 * time.Minute,
 	}, nil)
 	relay := usecase.NewOutboxRelay(store.Outbox(), publisher, nil)
-	go cleanupLoop(ctx, log, accounts, recordings, relay)
-	go relayLoop(ctx, log, relay)
+	processing := usecase.NewProcessing(store, objects, nil)
+	var workers sync.WaitGroup
+	workers.Go(func() { cleanupLoop(ctx, log, cfg, accounts, recordings, relay, processing) })
+	workers.Go(func() { relayLoop(ctx, log, relay) })
+	for queue, handler := range consumer.Handlers(processing) {
+		c := rabbitmq.NewConsumer(rabbitmq.ConsumerConfig{
+			URL: cfg.RabbitMQURL, App: "tiho-api", Queue: queue, Prefetch: 4, MaxAttempts: cfg.EventAttempts, Log: log,
+		})
+		workers.Go(func() { c.Run(ctx, handler) })
+	}
 
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -150,6 +160,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("http shutdown: %w", err)
 	}
+	workers.Wait() // начатые события дообработаны или возвращены в очередь
 	log.Info("stopped")
 	return nil
 }
@@ -224,10 +235,12 @@ func newAccounts(cfg config.Config, repo usecase.Repo) (*usecase.Accounts, error
 	}, nil)
 }
 
-// cleanupLoop раз в 10 минут удаляет устаревшие попытки входа, коды и сеансы, отменяет просроченные
-// загрузки и чистит опубликованные события. Копии api могут делать это одновременно: всё идемпотентно.
-func cleanupLoop(ctx context.Context, log *slog.Logger, accounts *usecase.Accounts, recordings *usecase.Recordings, relay *usecase.OutboxRelay) {
-	t := time.NewTicker(10 * time.Minute)
+// cleanupLoop раз в 5 минут удаляет устаревшие попытки входа, коды и сеансы, отменяет просроченные
+// загрузки, чистит outbox и inbox и переводит в ошибку зависшие распознавания.
+// Копии api могут делать это одновременно: всё идемпотентно.
+func cleanupLoop(ctx context.Context, log *slog.Logger, cfg config.Config, accounts *usecase.Accounts, recordings *usecase.Recordings,
+	relay *usecase.OutboxRelay, processing *usecase.Processing) {
+	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
 	for {
 		n, err := accounts.Cleanup(ctx)
@@ -246,6 +259,16 @@ func cleanupLoop(ctx context.Context, log *slog.Logger, accounts *usecase.Accoun
 		}
 		if _, err := relay.Cleanup(ctx); err != nil && ctx.Err() == nil {
 			log.Warn("outbox cleanup failed", slog.String("error", err.Error()))
+		}
+		if _, err := processing.Cleanup(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("inbox cleanup failed", slog.String("error", err.Error()))
+		}
+		stalled, err := processing.FailStalled(ctx, cfg.STTStallTimeout)
+		switch {
+		case err != nil && ctx.Err() == nil:
+			log.Warn("stalled transcriptions check failed", slog.String("error", err.Error()))
+		case stalled > 0:
+			log.Warn("stalled transcriptions failed", slog.Int("recordings", stalled))
 		}
 		select {
 		case <-ctx.Done():

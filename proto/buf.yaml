@@ -1,0 +1,8 @@
+# Внутренние gRPC-контракты. Проверка: make proto-lint. Генерация: make gen (Go) и make stt-gen (Python).
+version: v2
+modules:
+  - path: .
+lint:
+  use: [STANDARD]
+breaking:
+  use: [FILE]

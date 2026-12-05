@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+// Распознавание речи: внутренний контракт между pipeline (Go, клиент) и ml/stt (Python, сервер).
+//
+// Только для внутренней сети, без TLS и авторизации: сервис не публикуется наружу.
+// Аудио и текст — данные пользователя: сервер не пишет их в логи и не хранит после ответа.
+// Изменения только добавляющие (новые поля и сообщения); несовместимые — в stt.v2.
+package stt.v1;
+
+option go_package = "github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/stt/sttv1;sttv1";
+
+// SpeechToTextService распознаёт русскую речь в записи целиком.
+service SpeechToTextService {
+  // Transcribe распознаёт одну запись.
+  //
+  // Клиент шлёт первым сообщением config, затем аудио частями (каждая не больше 1 МиБ) и закрывает свою
+  // половину потока. Сервер отвечает прогрессом и сегментами по мере распознавания, последним
+  // сообщением — done.
+  //
+  // Ошибки — статусы gRPC:
+  //   INVALID_ARGUMENT    нет config, неизвестный формат, пустое или битое аудио (повтор не поможет);
+  //   RESOURCE_EXHAUSTED  аудио длиннее лимита сервера (повтор не поможет);
+  //   UNAVAILABLE         сервис запускается или перегружен (повторить позже);
+  //   INTERNAL            сбой модели (повторить позже).
+  rpc Transcribe(stream TranscribeRequest) returns (stream TranscribeResponse);
+}
+
+// TranscribeRequest — одно сообщение потока клиента.
+message TranscribeRequest {
+  oneof payload {
+    // Первое сообщение потока.
+    TranscribeConfig config = 1;
+    // Следующие сообщения: аудио в формате из config, подряд.
+    bytes audio = 2;
+  }
+}
+
+// AudioEncoding — формат аудио в потоке.
+enum AudioEncoding {
+  AUDIO_ENCODING_UNSPECIFIED = 0;
+  // Сырые отсчёты: 16 бит со знаком, little-endian, моно. Клиент готовит их ffmpeg-ом.
+  AUDIO_ENCODING_PCM_S16LE = 1;
+}
+
+// TranscribeConfig — параметры распознавания.
+message TranscribeConfig {
+  AudioEncoding encoding = 1;
+  // Частота дискретизации. Сервер принимает 16000.
+  int32 sample_rate_hz = 2;
+  // Язык речи (ISO 639-1), например "ru". Пусто — определить автоматически.
+  string language = 3;
+  // Модель; пусто — модель сервера по умолчанию.
+  string model = 4;
+  // Идентификатор задачи для логов обеих сторон (id записи). Только идентификатор, без содержимого.
+  string job_id = 5;
+}
+
+// TranscribeResponse — одно сообщение потока сервера.
+message TranscribeResponse {
+  oneof event {
+    Progress progress = 1;
+    Segment segment = 2;
+    TranscribeDone done = 3;
+  }
+}
+
+// Progress — доля обработанного аудио. Не убывает.
+message Progress {
+  // От 0 до 1.
+  float fraction = 1;
+}
+
+// Segment — фрагмент расшифровки. Сегменты идут по возрастанию start_seconds.
+message Segment {
+  double start_seconds = 1;
+  double end_seconds = 2;
+  string text = 3;
+}
+
+// TranscribeDone — распознавание завершено, сегментов больше не будет.
+message TranscribeDone {
+  // Определённый или заданный язык.
+  string language = 1;
+  // Фактическая модель, например "large-v3-turbo".
+  string model = 2;
+  // Длительность полученного аудио.
+  double audio_seconds = 3;
+}

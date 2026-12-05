@@ -1,37 +1,29 @@
 // Package s3 — хранилище файлов записей в S3-совместимом хранилище (SeaweedFS, MinIO, AWS).
 //
 // Подписанные URL строятся на публичный адрес хранилища (его видит телефон), а сам сервер ходит
-// во внутренний адрес. Хост входит в подпись SigV4, поэтому для подписи нужен отдельный клиент
-// с публичным адресом.
+// во внутренний адрес (см. platform/s3).
 package s3
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/aws/smithy-go"
 
 	"github.com/St1cky1/tiho-recorder/backend/internal/api/domain"
 	"github.com/St1cky1/tiho-recorder/backend/internal/api/usecase"
+	s3client "github.com/St1cky1/tiho-recorder/backend/internal/platform/s3"
 )
 
 // Config — подключение к хранилищу.
-type Config struct {
-	Endpoint       string // внутренний адрес, например http://seaweedfs:8333
-	PublicEndpoint string // адрес для подписанных URL, например http://192.168.1.10:8333
-	Region         string
-	Bucket         string
-	AccessKey      string
-	SecretKey      string
-}
+type Config = s3client.Config
 
 // Store реализует usecase.ObjectStore.
 type Store struct {
@@ -44,27 +36,7 @@ var _ usecase.ObjectStore = (*Store)(nil)
 
 // New создаёт хранилище. Соединение не проверяется: для этого есть Ping.
 func New(cfg Config) *Store {
-	opts := func(endpoint string) s3.Options {
-		return s3.Options{
-			Region:       cfg.Region,
-			Credentials:  credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, ""),
-			BaseEndpoint: aws.String(endpoint),
-			UsePathStyle: true,
-			// Контрольные суммы только там, где их требует протокол: иначе подписанный URL части
-			// потребует заголовок, которого телефон не пришлёт, а SeaweedFS их поддерживает не все.
-			RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
-			ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
-		}
-	}
-	public := cfg.PublicEndpoint
-	if public == "" {
-		public = cfg.Endpoint
-	}
-	return &Store{
-		client:  s3.New(opts(cfg.Endpoint)),
-		presign: s3.NewPresignClient(s3.New(opts(public))),
-		bucket:  cfg.Bucket,
-	}
+	return &Store{client: s3client.NewClient(cfg), presign: s3client.NewPresignClient(cfg), bucket: cfg.Bucket}
 }
 
 // Ping проверяет, что хранилище отвечает и корзина есть.
@@ -75,15 +47,7 @@ func (s *Store) Ping(ctx context.Context) error {
 
 // EnsureBucket создаёт корзину, если её нет (для тестов и локального запуска).
 func (s *Store) EnsureBucket(ctx context.Context) error {
-	if s.Ping(ctx) == nil {
-		return nil
-	}
-	_, err := s.client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: &s.bucket})
-	var owned *types.BucketAlreadyOwnedByYou
-	if errors.As(err, &owned) {
-		return nil
-	}
-	return err
+	return s3client.EnsureBucket(ctx, s.client, s.bucket)
 }
 
 func (s *Store) CreateMultipart(ctx context.Context, key, contentType string) (string, error) {
@@ -117,7 +81,7 @@ func (s *Store) ListParts(ctx context.Context, key, uploadID string) ([]usecase.
 	for p.HasMorePages() {
 		page, err := p.NextPage(ctx)
 		if err != nil {
-			if isCode(err, "NoSuchUpload") {
+			if s3client.IsCode(err, "NoSuchUpload") {
 				return nil, usecase.ErrNoSuchUpload
 			}
 			return nil, err
@@ -152,7 +116,7 @@ func (s *Store) AbortMultipart(ctx context.Context, key, uploadID string) error 
 		return nil
 	}
 	_, err := s.client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: &s.bucket, Key: &key, UploadId: &uploadID})
-	if isCode(err, "NoSuchUpload") {
+	if s3client.IsCode(err, "NoSuchUpload") {
 		return usecase.ErrNoSuchUpload
 	}
 	return err
@@ -160,13 +124,44 @@ func (s *Store) AbortMultipart(ctx context.Context, key, uploadID string) error 
 
 func (s *Store) ObjectSize(ctx context.Context, key string) (int64, error) {
 	out, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.bucket, Key: &key})
-	if isCode(err, "NotFound", "NoSuchKey") {
+	if s3client.IsNotFound(err) {
 		return 0, domain.ErrNotFound
 	}
 	if err != nil {
 		return 0, err
 	}
 	return aws.ToInt64(out.ContentLength), nil
+}
+
+func (s *Store) Read(ctx context.Context, key string, maxBytes int64) ([]byte, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
+	if s3client.IsNotFound(err) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = out.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(out.Body, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("object is larger than %d bytes", maxBytes)
+	}
+	return data, nil
+}
+
+func (s *Store) OpenRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	rng := fmt.Sprintf("bytes=%d-%d", offset, offset+length-1)
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key, Range: &rng})
+	if s3client.IsNotFound(err) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out.Body, nil
 }
 
 func (s *Store) PresignGet(ctx context.Context, key, filename string, ttl time.Duration) (string, error) {
@@ -231,20 +226,4 @@ func contentDisposition(filename string) string {
 		return r
 	}, filename)
 	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, ascii, strings.ReplaceAll(url.QueryEscape(filename), "+", "%20"))
-}
-
-func isCode(err error, codes ...string) bool {
-	if err == nil {
-		return false
-	}
-	var api smithy.APIError
-	if !errors.As(err, &api) {
-		return false
-	}
-	for _, c := range codes {
-		if api.ErrorCode() == c {
-			return true
-		}
-	}
-	return false
 }
