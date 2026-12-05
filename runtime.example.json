@@ -1,6 +1,0 @@
-{
-  "speech_python": ".venv/bin/python",
-  "speech_model": ".models/whisper-small",
-  "thread_id": "",
-  "queue_enabled": false
-}
