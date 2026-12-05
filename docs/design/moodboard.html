@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тихо · мудборд v0.1</title>
+<!-- В приложении шрифты будут встроены в сборку; здесь они грузятся только для просмотра мудборда. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Golos+Text:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #22313A;
+    --page: #1B272E;
+    --surface: #2A3C44;
+    --surface-2: #30444E;
+    --line: #3B525D;
+    --text: #FFFFFF;
+    --muted: #96A7AF;
+    --mint: #3ED598;
+    --mint-2: #7EF1B6;
+    --mint-deep: #1A3B34;
+    --coral: #FF575F;
+    --amber: #FFC542;
+    --lilac: #AE86DE;
+    --sky: #69D1E4;
+    --radius: 18px;
+    --font: 'Manrope', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font-family: var(--font); -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 56px 32px 96px; }
+  h1 { font-size: 40px; font-weight: 800; margin: 0 0 8px; letter-spacing: -.02em; }
+  h1 .dot { color: var(--mint); }
+  h2 { font-size: 22px; font-weight: 700; margin: 64px 0 20px; }
+  h3 { font-size: 15px; font-weight: 700; margin: 0 0 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  p.lead { color: var(--muted); max-width: 760px; line-height: 1.6; margin: 0; }
+  .grid { display: grid; gap: 16px; }
+  .card { background: var(--surface); border-radius: var(--radius); padding: 20px; }
+
+  /* Палитра */
+  .palette { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .swatch { border-radius: 16px; overflow: hidden; background: var(--surface); }
+  .swatch .chip { height: 84px; }
+  .swatch .meta { padding: 10px 12px 12px; font-size: 13px; }
+  .swatch .meta b { display: block; font-size: 14px; margin-bottom: 2px; }
+  .swatch .meta span { color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; }
+  .light-row { display: flex; gap: 8px; margin-top: 12px; }
+  .light-row div { flex: 1; height: 44px; border-radius: 10px; display: flex; align-items: flex-end; padding: 6px 8px; font-size: 11px; font-family: ui-monospace, monospace; color: #33454D; }
+
+  /* Типографика */
+  .type { grid-template-columns: 1fr 1fr; }
+  .type .sample-xl { font-size: 34px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; margin: 4px 0 10px; }
+  .type .sample-body { color: var(--muted); line-height: 1.6; font-size: 15px; }
+  .golos { font-family: 'Golos Text', system-ui, sans-serif; }
+  .tag { display: inline-block; font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--mint-deep); color: var(--mint); font-weight: 600; margin-bottom: 8px; }
+
+  /* Компоненты */
+  .comps { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 22px; border-radius: 14px; font-weight: 700; font-size: 15px; border: 0; font-family: inherit; color: #0E2A22; }
+  .btn.primary { background: linear-gradient(90deg, var(--mint), var(--mint-2)); }
+  .btn.secondary { background: var(--surface-2); color: var(--text); }
+  .btn.ghost { background: transparent; color: var(--mint); }
+  .btn.block { width: 100%; }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .cat { font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px; }
+  .cat.thoughts { background: rgba(174,134,222,.18); color: var(--lilac); }
+  .cat.work { background: rgba(62,213,152,.16); color: var(--mint); }
+  .cat.personal { background: rgba(255,197,66,.16); color: var(--amber); }
+  .cat.meetings { background: rgba(105,209,228,.16); color: var(--sky); }
+
+  /* Сфера */
+  .orb { position: relative; border-radius: 50%; overflow: hidden; background: #D5E8E4; box-shadow: 0 18px 40px rgba(62,213,152,.25); }
+  .orb::before, .orb::after { content: ''; position: absolute; inset: -30%; border-radius: 50%; }
+  .orb::before { background: radial-gradient(circle at 30% 65%, var(--lilac), transparent 55%), radial-gradient(circle at 72% 40%, var(--mint), transparent 55%); animation: drift 9s ease-in-out infinite alternate; }
+  .orb::after { background: radial-gradient(circle at 50% 20%, var(--sky), transparent 50%), radial-gradient(circle at 30% 25%, rgba(255,255,255,.7), transparent 35%); animation: drift 11s ease-in-out infinite alternate-reverse; }
+  .orb .mic { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2; }
+  @keyframes drift { from { transform: rotate(0deg) scale(1); } to { transform: rotate(40deg) scale(1.08); } }
+  @media (prefers-reduced-motion: reduce) { .orb::before, .orb::after { animation: none; } }
+
+  /* Карточки */
+  .summary { background: var(--surface-2); border-radius: 16px; padding: 14px; }
+  .summary .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .summary .title { font-weight: 700; font-size: 15px; margin: 0 0 6px; }
+  .summary .text { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0 0 10px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .summary .foot { display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
+  .summary .foot b { color: var(--text); font-weight: 600; }
+  .processing { display: flex; gap: 12px; align-items: center; }
+  .processing .bar { flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .processing .bar i { display: block; height: 100%; width: 62%; background: linear-gradient(90deg, var(--mint), var(--sky)); border-radius: 3px; }
+
+  .task { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; background: var(--surface-2); border-radius: 14px; position: relative; }
+  .task::after { content: ''; position: absolute; right: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--accent, var(--mint)); }
+  .check { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); flex: none; margin-top: 1px; display: grid; place-items: center; }
+  .check.done { background: var(--mint); border-color: var(--mint); }
+  .task .t { font-size: 14px; font-weight: 600; line-height: 1.4; }
+  .task.done .t { color: var(--muted); text-decoration: line-through; }
+  .task .s { display: flex; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--muted); align-items: center; }
+  .jump { display: inline-flex; gap: 4px; align-items: center; color: var(--mint); font-weight: 600; }
+  .suggest { font-size: 11px; font-weight: 700; color: var(--amber); }
+
+  /* Код входа */
+  .cells { display: flex; gap: 8px; justify-content: center; }
+  .cells .gap { width: 10px; }
+  .cell { width: 30px; height: 42px; border-radius: 10px; background: var(--surface-2); display: grid; place-items: center; font-weight: 800; font-size: 20px; }
+  .cell.on { background: linear-gradient(180deg, var(--mint), var(--mint-2)); color: #0E2A22; }
+  .cell.cursor { box-shadow: inset 0 0 0 2px var(--mint); }
+  .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 0; text-align: center; font-size: 22px; font-weight: 600; }
+  .keypad span { padding: 9px 0; border-radius: 12px; }
+  .keypad span.pressed { background: var(--surface-2); }
+
+  /* Телефоны */
+  .phones { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 28px; }
+  .phone-wrap h4 { margin: 0 0 4px; font-size: 15px; }
+  .phone-wrap > p { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.5; min-height: 40px; }
+  .phone { width: 300px; height: 620px; border-radius: 42px; background: var(--bg); border: 8px solid #0F171C; position: relative; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 30px 60px rgba(0,0,0,.35); }
+  .status { height: 34px; display: flex; justify-content: space-between; align-items: center; padding: 6px 22px 0; font-size: 12px; font-weight: 700; flex: none; }
+  .screen { flex: 1; padding: 6px 16px 0; overflow: hidden; display: flex; flex-direction: column; gap: 12px; }
+  .screen .hello { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+  .screen .h { font-size: 24px; font-weight: 800; letter-spacing: -.02em; margin: 0; }
+  .screen .h .dot { color: var(--mint); }
+  .section-label { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  .nav { height: 74px; flex: none; background: #1D2B32; display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; text-align: center; font-size: 10px; color: var(--muted); padding-bottom: 8px; position: relative; }
+  .nav .item { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .nav .item.active { color: var(--mint); }
+  .nav .fab { width: 56px; height: 56px; margin: -34px auto 0; border: 5px solid var(--bg); }
+  .home-ind { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); width: 110px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.55); }
+
+  .hero { background: var(--surface); border-radius: 22px; padding: 18px; display: flex; align-items: center; gap: 16px; }
+  .hero .txt b { display: block; font-size: 16px; margin-bottom: 4px; }
+  .hero .txt span { color: var(--muted); font-size: 12px; line-height: 1.4; }
+  .upload { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px dashed var(--line); border-radius: 16px; padding: 12px 14px; font-size: 13px; font-weight: 600; }
+  .upload span { color: var(--muted); font-weight: 500; margin-left: auto; white-space: nowrap; font-size: 12px; }
+
+  .wave { display: flex; align-items: center; gap: 2px; height: 80px; }
+  .wave i { flex: 1; border-radius: 2px; background: var(--muted); opacity: .5; }
+  .wave i.played { background: var(--mint); opacity: 1; }
+  .wave i.marker { background: var(--amber); opacity: 1; }
+  .timer { font-size: 44px; font-weight: 800; text-align: center; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .rec-controls { display: flex; justify-content: center; align-items: center; gap: 28px; margin-top: auto; padding-bottom: 28px; }
+  .round { width: 56px; height: 56px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; }
+  .round.stop { width: 76px; height: 76px; background: var(--coral); box-shadow: 0 12px 30px rgba(255,87,95,.35); }
+  .live { display: inline-flex; gap: 6px; align-items: center; color: var(--coral); font-size: 12px; font-weight: 700; justify-content: center; }
+  .live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--coral); animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .2; } }
+
+  .group-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; font-weight: 700; }
+  .group-head span { color: var(--muted); font-size: 11px; font-weight: 500; }
+  .tabs { display: flex; background: var(--surface); border-radius: 12px; padding: 4px; font-size: 12px; font-weight: 700; }
+  .tabs span { flex: 1; text-align: center; padding: 8px 0; border-radius: 9px; color: var(--muted); }
+  .tabs span.on { background: var(--surface-2); color: var(--text); }
+
+  .cal { background: var(--surface); border-radius: 18px; padding: 12px; }
+  .cal .m { display: flex; justify-content: space-between; font-weight: 700; font-size: 14px; margin-bottom: 8px; }
+  .cal .m span { color: var(--muted); }
+  .cal .days { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 12px; gap: 4px 0; }
+  .cal .days .wd { color: var(--muted); font-size: 10px; font-weight: 700; }
+  .cal .days .d { padding: 5px 0; position: relative; border-radius: 9px; }
+  .cal .days .d.today { background: var(--mint); color: #0E2A22; font-weight: 800; }
+  .cal .days .d.dot::after { content: ''; position: absolute; left: 50%; bottom: 1px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--amber); }
+  .reminder { display: flex; gap: 12px; background: var(--surface-2); border-radius: 14px; padding: 12px; align-items: center; }
+  .reminder .time { font-weight: 800; font-size: 14px; color: var(--amber); width: 44px; }
+  .reminder .t { font-size: 13px; font-weight: 600; }
+  .reminder .s { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+  .onb { margin: -6px -16px 0; flex: 1; display: flex; flex-direction: column; }
+  .onb .art { flex: 1; display: grid; place-items: center; position: relative; }
+  .onb .panel { background: linear-gradient(160deg, var(--mint), #2DC897); color: #0E2A22; padding: 26px 22px 30px; border-radius: 34px 34px 0 0; position: relative; }
+  .onb .panel h5 { font-size: 22px; margin: 0 0 8px; font-weight: 800; letter-spacing: -.01em; }
+  .onb .panel p { margin: 0 0 18px; font-size: 13px; line-height: 1.5; opacity: .8; min-height: 0; color: #0E2A22; }
+  .onb .dots { display: flex; gap: 6px; margin-bottom: 16px; }
+  .onb .dots i { width: 6px; height: 6px; border-radius: 3px; background: rgba(14,42,34,.3); }
+  .onb .dots i.on { width: 18px; background: #0E2A22; }
+  .btn.dark { background: #0E2A22; color: var(--mint); }
+  .btn.onmint { background: transparent; color: #0E2A22; }
+  .floating { position: absolute; background: var(--surface-2); border-radius: 12px; padding: 8px 10px; font-size: 11px; font-weight: 600; box-shadow: 0 10px 24px rgba(0,0,0,.25); display: flex; gap: 6px; align-items: center; }
+
+  .refs { grid-template-columns: repeat(3, 1fr); }
+  .refs ul { margin: 0; padding-left: 18px; color: var(--muted); line-height: 1.7; font-size: 14px; }
+  .refs ul b { color: var(--text); font-weight: 600; }
+  .note { color: var(--muted); font-size: 13px; line-height: 1.6; margin-top: 12px; }
+  @media (max-width: 900px) { .type, .refs { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>тихо<span class="dot">.</span> мудборд v0.1</h1>
+  <p class="lead">Визуальное направление мобильного приложения. Основа — тёмная палитра и настроение Marvie,
+    онбординг и календарь — от Aking, экран кода — от Budget. Мятный цвет продолжает цвета сферы-логотипа «Тихо».
+    Все тексты на экранах вымышленные.</p>
+
+  <h2>Палитра · тёмная тема (основная)</h2>
+  <div class="grid palette">
+    <div class="swatch"><div class="chip" style="background:var(--bg)"></div><div class="meta"><b>Фон</b><span>#22313A</span></div></div>
+    <div class="swatch"><div class="chip" style="background:var(--surface)"></div><div class="meta"><b>Поверхность</b><span>#2A3C44</span></div></div>
+    <div class="swatch"><div class="chip" style="background:var(--surface-2)"></div><div class="meta"><b>Карточка</b><span>#30444E</span></div></div>
+    <div class="swatch"><div class="chip" style="background:var(--muted)"></div><div class="meta"><b>Вторичный текст</b><span>#96A7AF</span></div></div>
+    <div class="swatch"><div class="chip" style="background:linear-gradient(90deg,var(--mint),var(--mint-2))"></div><div class="meta"><b>Главный · мята</b><span>#3ED598 → #7EF1B6</span></div></div>
+    <div class="swatch"><div class="chip" style="background:var(--coral)"></div><div class="meta"><b>Запись, удаление</b><span>#FF575F</span></div></div>
+    <div class="swatch"><div class="chip" style="background:var(--amber)"></div><div class="meta"><b>Напоминания, сроки</b><span>#FFC542</span></div></div>
+    <div class="swatch"><div class="chip" style="background:var(--lilac)"></div><div class="meta"><b>Категория «Мысли»</b><span>#AE86DE</span></div></div>
+    <div class="swatch"><div class="chip" style="background:var(--sky)"></div><div class="meta"><b>Категория «Встречи»</b><span>#69D1E4</span></div></div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <h3>Светлая тема (потом, как в Budget)</h3>
+    <div class="light-row">
+      <div style="background:#F6F8F7">#F6F8F7</div><div style="background:#FFFFFF">#FFFFFF</div><div style="background:#E8EEEC">#E8EEEC</div>
+      <div style="background:#2DC897;color:#0E2A22">#2DC897</div><div style="background:#FF6B72">#FF6B72</div><div style="background:#F5B731">#F5B731</div>
+    </div>
+  </div>
+
+  <h2>Шрифт · нужна кириллица</h2>
+  <div class="grid type">
+    <div class="card">
+      <span class="tag">Рекомендую</span>
+      <h3>Manrope</h3>
+      <div class="sample-xl">Мысли ближе, чем кажется.</div>
+      <div class="sample-body">Мягкий геометрический гротеск, по характеру близок к Avenir Next Rounded из Aking. Отличная кириллица, 7 начертаний, бесплатный (OFL).</div>
+    </div>
+    <div class="card golos">
+      <span class="tag">Альтернатива</span>
+      <h3>Golos Text</h3>
+      <div class="sample-xl">Мысли ближе, чем кажется.</div>
+      <div class="sample-body">Создан специально под русский язык, очень читаемый в мелком тексте. Строже и нейтральнее, бесплатный (OFL).</div>
+    </div>
+  </div>
+  <p class="note">Karla (Budget) и Avenir Next Rounded (Aking) кириллицу не поддерживают. SF Pro из Marvie — только iOS.</p>
+
+  <h2>Компоненты</h2>
+  <div class="grid comps">
+    <div class="card stack">
+      <h3>Кнопки</h3>
+      <button class="btn primary block">Начать</button>
+      <button class="btn secondary block">Загрузить запись</button>
+      <button class="btn ghost block">У меня есть код</button>
+    </div>
+    <div class="card">
+      <h3>Категории</h3>
+      <div class="row" style="margin-bottom:22px">
+        <span class="cat thoughts">Мысли</span><span class="cat work">Работа</span><span class="cat personal">Личное</span><span class="cat meetings">Встречи</span>
+      </div>
+      <h3>Кнопка записи</h3>
+      <div class="row" style="gap:20px">
+        <div class="orb" style="width:84px;height:84px"><div class="mic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#0E2A22" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div></div>
+        <span style="color:var(--muted);font-size:13px;line-height:1.5">Сфера из логотипа<br>с медленным переливом.<br>Без анимации при<br>«уменьшении движения».</span>
+      </div>
+    </div>
+    <div class="card stack">
+      <h3>Карточка записи</h3>
+      <div class="summary">
+        <div class="top"><span class="cat personal">Личное</span><span style="font-size:11px;color:var(--muted)">сегодня, 09:14 · 3:42</span></div>
+        <p class="title">Планы на поездку в Лиссабон</p>
+        <p class="text">Хочется поехать в конце января, посмотреть билеты до 20 декабря. Жильё — ближе к Алфаме, обязательно трамвай 28.</p>
+        <div class="foot"><span><b>3</b> задачи</span><span><b>1</b> напоминание</span><span><b>2</b> идеи</span></div>
+      </div>
+      <div class="summary">
+        <div class="top"><span class="cat work">Работа</span><span style="font-size:11px;color:var(--muted)">только что · 12:05</span></div>
+        <p class="title" style="color:var(--muted)">Новая запись</p>
+        <div class="processing"><div class="bar"><i></i></div><span style="font-size:12px;color:var(--muted)">Распознаём речь</span></div>
+      </div>
+    </div>
+    <div class="card stack">
+      <h3>Задачи</h3>
+      <div class="task" style="--accent:var(--amber)"><div class="check"></div><div><div class="t">Забронировать билеты до 20 декабря</div><div class="s"><span class="jump">▶ 0:41 в записи</span><span>· до 20 дек</span></div></div></div>
+      <div class="task"><div class="check"></div><div><div class="t">Найти жильё рядом с Алфамой</div><div class="s"><span class="suggest">ПРЕДЛОЖЕНО</span><span class="jump">▶ 1:12</span></div></div></div>
+      <div class="task done"><div class="check done"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0E2A22" stroke-width="3"><path d="m5 12 4 4L19 6"/></svg></div><div><div class="t">Уточнить даты отпуска</div><div class="s"><span>Готово</span></div></div></div>
+    </div>
+  </div>
+
+  <h2>Экраны</h2>
+  <div class="phones">
+
+    <div class="phone-wrap">
+      <h4>1 · Онбординг</h4>
+      <p>Три слайда как в Aking: иллюстрация сверху, мятная панель с волной снизу.</p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="screen">
+          <div class="onb">
+            <div class="art">
+              <div class="orb" style="width:150px;height:150px"></div>
+              <div class="floating" style="top:44px;left:22px"><span style="color:var(--mint)">✓</span> Позвонить мастеру</div>
+              <div class="floating" style="bottom:26px;left:30px"><span style="color:var(--amber)">◷</span> Пт, 10:00</div>
+              <div class="floating" style="top:120px;right:12px"><span style="color:var(--lilac)">✦</span> 2 идеи</div>
+            </div>
+            <div class="panel">
+              <div class="dots"><i class="on"></i><i></i><i></i></div>
+              <h5>Наговори — остальное сделаем мы</h5>
+              <p>Запись сама превратится в выжимку, задачи и напоминания. Даже если ты убрал телефон.</p>
+              <div class="stack"><button class="btn dark block">Начать</button><button class="btn onmint block">У меня есть код</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone-wrap">
+      <h4>2 · Код приглашения</h4>
+      <p>Экран из Budget: крупные ячейки и своя клавиатура. Код из 8 цифр, группы по 4.</p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="screen">
+          <div style="color:var(--muted);font-size:20px">←</div>
+          <p class="h">Код приглашения</p>
+          <p class="hello" style="margin-top:-4px;line-height:1.5">Введи 8 цифр, которые тебе прислали. Код одноразовый.</p>
+          <div class="cells" style="margin-top:18px">
+            <div class="cell on">4</div><div class="cell on">8</div><div class="cell on">2</div><div class="cell on">1</div><div class="gap"></div>
+            <div class="cell on">0</div><div class="cell cursor"></div><div class="cell"></div><div class="cell"></div>
+          </div>
+          <div style="margin-top:auto"></div>
+          <div class="keypad">
+            <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span class="pressed">8</span><span>9</span><span></span><span>0</span><span>⌫</span>
+          </div>
+          <button class="btn primary block" style="margin-bottom:24px;opacity:.45">Войти</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone-wrap">
+      <h4>3 · Главная</h4>
+      <p>Сверху — запись и загрузка, ниже — лента выжимок. Центральная кнопка записывает с любого экрана.</p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="screen">
+          <div><p class="hello">Пятница, 4 декабря</p><p class="h">Привет, Саша<span class="dot">.</span></p></div>
+          <div class="hero">
+            <div class="orb" style="width:64px;height:64px;flex:none"><div class="mic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0E2A22" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div></div>
+            <div class="txt"><b>Что у тебя на уме?</b><span>Нажми и говори. Мы разберём запись, когда закончишь.</span></div>
+          </div>
+          <div class="upload"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--mint)" stroke-width="2" stroke-linecap="round"><path d="M12 16V4M7 9l5-5 5 5M4 17v3h16v-3"/></svg>Загрузить запись <span>mp3 · m4a · ogg</span></div>
+          <div class="section-label"><span>Последние</span><span>Все</span></div>
+          <div class="summary">
+            <div class="top"><span class="cat work">Работа</span><span style="font-size:11px;color:var(--muted)">только что</span></div>
+            <div class="processing"><div class="bar"><i></i></div><span style="font-size:12px;color:var(--muted)">Готовим итог</span></div>
+          </div>
+          <div class="summary">
+            <div class="top"><span class="cat personal">Личное</span><span style="font-size:11px;color:var(--muted)">09:14 · 3:42</span></div>
+            <p class="title">Планы на поездку в Лиссабон</p>
+            <p class="text">Хочется поехать в конце января, посмотреть билеты до 20 декабря.</p>
+          </div>
+        </div>
+        <div class="nav" data-active="0"></div>
+      </div>
+    </div>
+
+    <div class="phone-wrap">
+      <h4>4 · Идёт запись</h4>
+      <p>Живая волна как на экране «Editing» из Marvie. Пауза и стоп; запись сохраняется на телефоне сразу.</p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="screen">
+          <div style="display:flex;justify-content:space-between;color:var(--muted);font-size:13px"><span>✕ Отмена</span><span>Мысли ▾</span></div>
+          <div style="margin-top:40px" class="live">Запись</div>
+          <div class="timer">02:17</div>
+          <div class="wave" data-bars="56" data-live="1" style="height:120px;margin-top:20px"></div>
+          <p class="hello" style="text-align:center;line-height:1.5">Можно заблокировать экран —<br>запись продолжится.</p>
+          <div class="rec-controls">
+            <div class="round"><svg width="20" height="20" viewBox="0 0 24 24" fill="var(--text)"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></div>
+            <div class="round stop"><svg width="26" height="26" viewBox="0 0 24 24" fill="#fff"><rect x="6" y="6" width="12" height="12" rx="3"/></svg></div>
+            <div class="round"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text)" stroke-width="2"><path d="M5 12h14"/></svg></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone-wrap">
+      <h4>5 · Запись</h4>
+      <p>Плеер: жёлтые метки на волне — моменты, где прозвучали задачи. Вкладки: итог, задачи, текст.</p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="screen">
+          <div style="display:flex;justify-content:space-between;color:var(--muted);font-size:18px"><span>←</span><span>☆ ⋯</span></div>
+          <div><span class="cat personal">Личное</span><p class="h" style="font-size:21px;margin-top:8px">Планы на поездку в Лиссабон</p><p class="hello">Сегодня, 09:14 · 3:42</p></div>
+          <div class="card" style="padding:14px">
+            <div class="wave" data-bars="48" data-played="18" data-markers="11,24,38" style="height:56px"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:12px;color:var(--muted)"><span>1:24</span><div class="round" style="width:40px;height:40px;background:var(--mint)"><svg width="16" height="16" viewBox="0 0 24 24" fill="#0E2A22"><path d="M7 4v16l13-8z"/></svg></div><span>3:42</span></div>
+          </div>
+          <div class="tabs"><span class="on">Итог</span><span>Задачи · 3</span><span>Текст</span></div>
+          <p style="margin:0;font-size:13px;line-height:1.6">Поездка в конце января на неделю. Билеты стоит купить до 20 декабря, пока цены не выросли. Жильё ближе к Алфаме.</p>
+          <div class="section-label"><span>Главное</span></div>
+          <p style="margin:0;font-size:13px;line-height:1.7;color:var(--muted)">• Даты: последняя неделя января<br>• Обязательно трамвай 28 и Синтра<br>• Неясно, едет ли Аня</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone-wrap">
+      <h4>6 · Задачи</h4>
+      <p>Сгруппированы по записям: заголовок группы ведёт в запись, «▶ 0:41» — на нужный момент.</p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="screen">
+          <p class="h">Задачи<span class="dot">.</span></p>
+          <div class="tabs"><span class="on">Все</span><span>Предложено</span><span>Принято</span></div>
+          <div class="group-head">Планы на поездку в Лиссабон <span>сегодня ›</span></div>
+          <div class="task" style="--accent:var(--amber)"><div class="check"></div><div><div class="t">Забронировать билеты до 20 декабря</div><div class="s"><span class="jump">▶ 0:41</span><span>· напоминание 18 дек</span></div></div></div>
+          <div class="task"><div class="check"></div><div><div class="t">Найти жильё рядом с Алфамой</div><div class="s"><span class="suggest">ПРЕДЛОЖЕНО</span><span class="jump">▶ 1:12</span></div></div></div>
+          <div class="group-head" style="margin-top:4px">Созвон по ремонту кухни <span>вчера ›</span></div>
+          <div class="task" style="--accent:var(--sky)"><div class="check"></div><div><div class="t">Позвонить мастеру насчёт плитки</div><div class="s"><span class="jump">▶ 4:03</span><span>· пт, 10:00</span></div></div></div>
+          <div class="task done"><div class="check done"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#0E2A22" stroke-width="3"><path d="m5 12 4 4L19 6"/></svg></div><div><div class="t">Выбрать цвет фасадов</div></div></div>
+        </div>
+        <div class="nav" data-active="1"></div>
+      </div>
+    </div>
+
+    <div class="phone-wrap">
+      <h4>7 · Календарь</h4>
+      <p>Месяц с точками, как в Aking (неделя с понедельника). Под ним — подтверждённые напоминания дня.</p>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+        <div class="screen">
+          <p class="h">Календарь<span class="dot">.</span></p>
+          <div class="cal"><div class="m">Декабрь 2026 <span>‹ ›</span></div><div class="days" id="cal"></div></div>
+          <div class="section-label"><span>Пятница, 4 декабря</span></div>
+          <div class="reminder"><div class="time">10:00</div><div><div class="t">Позвонить мастеру насчёт плитки</div><div class="s">из «Созвон по ремонту кухни» · ▶ 4:03</div></div></div>
+          <div class="reminder"><div class="time">18:30</div><div><div class="t">Забрать посылку</div><div class="s">из «Мысли по дороге в зал» · ▶ 0:12</div></div></div>
+        </div>
+        <div class="nav" data-active="3"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <h2>Что берём из референсов</h2>
+  <div class="grid refs">
+    <div class="card"><h3>Marvie</h3><ul><li><b>Палитра</b> и тёмное настроение</li><li>Цветные карточки на тёмном фоне</li><li>Центральная круглая кнопка в меню</li><li><b>Экран «Editing»</b> с волной → запись и плеер</li></ul></div>
+    <div class="card"><h3>Aking</h3><ul><li><b>Онбординг</b>: 3 слайда, панель с волной</li><li><b>Календарь месяца</b> с точками</li><li>Карточка задачи: кружок, время, полоска</li><li>Без входа по паролю — у нас код</li></ul></div>
+    <div class="card"><h3>Budget</h3><ul><li><b>Ввод кода</b>: ячейки и своя клавиатура</li><li>Экран «Успешно» с галочкой</li><li>Градиентные кнопки</li><li>Светлая и тёмная темы</li></ul></div>
+  </div>
+</div>
+
+<script>
+  // Детерминированные «случайные» высоты, чтобы волна выглядела одинаково при каждом открытии.
+  function rnd(seed) { let x = seed; return () => (x = (x * 9301 + 49297) % 233280) / 233280; }
+  document.querySelectorAll('.wave').forEach((w, wi) => {
+    const n = +w.dataset.bars, played = +(w.dataset.played || 0);
+    const markers = (w.dataset.markers || '').split(',').filter(Boolean).map(Number);
+    const r = rnd(7 + wi * 13);
+    for (let i = 0; i < n; i++) {
+      const bar = document.createElement('i');
+      const env = Math.sin((i / n) * Math.PI) * .6 + .4;
+      bar.style.height = Math.max(8, Math.round((r() * .7 + .3) * env * 100)) + '%';
+      if (w.dataset.live) bar.className = i < n - 6 ? 'played' : '';
+      else if (markers.includes(i)) bar.className = 'marker';
+      else if (i < played) bar.className = 'played';
+      w.appendChild(bar);
+    }
+  });
+
+  // Нижнее меню: Главная · Задачи · [запись] · Календарь · Меню
+  const icons = {
+    home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>',
+    tasks: '<path d="m4 7 2 2 3-4M12 7h8M4 15l2 2 3-4M12 15h8"/>',
+    cal: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+    menu: '<path d="M5 7h14M5 12h14M5 17h14"/>'
+  };
+  const items = [['home', 'Главная'], ['tasks', 'Задачи'], null, ['cal', 'Календарь'], ['menu', 'Меню']];
+  document.querySelectorAll('.nav').forEach(nav => {
+    const active = +nav.dataset.active;
+    nav.innerHTML = items.map((it, i) => it
+      ? `<div class="item${i === active ? ' active' : ''}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[it[0]]}</svg>${it[1]}</div>`
+      : '<div><div class="orb fab"><div class="mic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0E2A22" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div></div></div>'
+    ).join('') + '<span class="home-ind"></span>';
+  });
+
+  // Декабрь 2026: 1-е число — вторник, неделя начинается с понедельника.
+  const cal = document.getElementById('cal');
+  cal.innerHTML = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => `<span class="wd">${d}</span>`).join('')
+    + '<span></span>'
+    + Array.from({ length: 31 }, (_, i) => {
+        const d = i + 1, cls = ['d', d === 4 ? 'today' : '', [4, 9, 18, 22, 29].includes(d) ? 'dot' : ''].join(' ');
+        return `<span class="${cls}">${d}</span>`;
+      }).join('');
+</script>
+</body>
+</html>
