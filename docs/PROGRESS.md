@@ -5,14 +5,14 @@
 
 ## Сейчас
 
-**Следующий шаг: 3 — авторизация.** Начинать с ветки от свежего `main` (после мерджа PR шага 2).
+**Следующий шаг: 3 — авторизация.** Начинать с ветки от свежего `main` (после мерджа PR #3).
 
 ## План
 
 | Шаг | Что | Статус |
 | --- | --- | --- |
 | 1 | Структура монорепо, локальная инфраструктура, контракт v0.2.0, мудборд | ✅ [PR #1](https://github.com/St1cky1/tiho-recorder/pull/1) |
-| 2 | Скелет `api`: chi, конфиг, логи, health, миграции, интеграционные тесты, CI | ✅ PR шага 2 (`feat/api-skeleton`) |
+| 2 | Скелет `api`: chi, конфиг, логи, health, миграции, интеграционные тесты, CI | ✅ [PR #3](https://github.com/St1cky1/tiho-recorder/pull/3) |
 | 3 | Авторизация: коды приглашения, сеансы, заявки, CLI админа | ⏭ следующий |
 | 4 | Загрузка: presigned multipart в S3, записи, outbox → RabbitMQ | |
 | 5 | `pipeline` + gRPC-сервис распознавания + llama.cpp, задачи и напоминания | |
@@ -39,7 +39,7 @@
 
 ## Сделано
 
-### Шаг 2 · 2026-12-05 · PR `feat/api-skeleton`
+### Шаг 2 · 2026-12-05 · [PR #3](https://github.com/St1cky1/tiho-recorder/pull/3)
 - `backend/`: Go-модуль, `cmd/api` (`serve`, `migrate up|down|status`, `healthcheck`), чистая архитектура
   `internal/api/{domain,usecase,adapter/http,config}`, общее в `internal/platform/{config,logger,postgres,migrate}`.
 - Конфиг из `TIHO_*` (все ошибки сразу, без синглтонов), логи slog JSON без содержимого и query, остановка по SIGTERM.
