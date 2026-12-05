@@ -1,6 +1,7 @@
 package ffmpeg_test
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
@@ -37,8 +38,11 @@ func synth(t *testing.T, name string, seconds int, extra ...string) string {
 
 func TestPrepareDecodesAndMakesPlaybackCopy(t *testing.T) {
 	needFFmpeg(t)
-	// WAV, AAC из iPhone и OGG/Opus из мессенджеров.
-	for name, codec := range map[string][]string{"tone.wav": nil, "tone.m4a": {"-c:a", "aac"}, "tone.ogg": {"-c:a", "libopus"}} {
+	// WAV, AAC из iPhone, OGG/Opus из мессенджеров, WebM из браузера, FLAC, CAF и 3GP.
+	for name, codec := range map[string][]string{
+		"tone.wav": nil, "tone.m4a": {"-c:a", "aac"}, "tone.ogg": {"-c:a", "libopus"}, "tone.webm": {"-c:a", "libopus"},
+		"tone.flac": nil, "tone.caf": {"-c:a", "pcm_s16le"}, "tone.3gp": {"-c:a", "aac", "-ar", "16000", "-ac", "1"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			in := synth(t, name, 3, codec...)
 			got, err := ffmpeg.FFmpeg{}.Prepare(t.Context(), in, t.TempDir(), 60)
@@ -77,6 +81,19 @@ func TestPrepareRejectsLongAndBrokenFiles(t *testing.T) {
 	}
 	if _, err := (ffmpeg.FFmpeg{}).Prepare(t.Context(), broken, t.TempDir(), 60); !errors.Is(err, domain.ErrAudioUnreadable) {
 		t.Errorf("broken: err = %v", err)
+	}
+	// ffmpeg 6.x узнаёт в этом тексте «сырой» AMR-NB и декодирует 5 с шума; список форматов это закрывает.
+	rawAMR := filepath.Join(t.TempDir(), "raw.m4a")
+	if err := os.WriteFile(rawAMR, bytes.Repeat([]byte("не аудио "), 500), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (ffmpeg.FFmpeg{}).Prepare(t.Context(), rawAMR, t.TempDir(), 60); !errors.Is(err, domain.ErrAudioUnreadable) {
+		t.Errorf("raw amr: err = %v", err)
+	}
+	// Настоящий звук, но в формате вне списка (Sun AU) — тоже отказ.
+	au := synth(t, "tone.au", 1)
+	if _, err := (ffmpeg.FFmpeg{}).Prepare(t.Context(), au, t.TempDir(), 60); !errors.Is(err, domain.ErrAudioUnreadable) {
+		t.Errorf("au: err = %v", err)
 	}
 	if _, err := (ffmpeg.FFmpeg{Bin: "/nonexistent/ffmpeg"}).Prepare(t.Context(), long, t.TempDir(), 60); err == nil || errors.Is(err, domain.ErrAudioUnreadable) {
 		t.Errorf("missing binary must be an environment error, got %v", err)
