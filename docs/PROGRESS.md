@@ -84,6 +84,8 @@
   после подъёма запись готова через ~33 с. В логах api, pipeline и stt нет текста, имени файла, подписей и токенов.
   Модель качается ~1,6 ГБ один раз (первый запуск 165 с, дальше загрузка 3 с). Образ `ml/stt` собирается (617 МБ, nonroot).
 - Сторонние логгеры STT (faster-whisper, httpx) ограничены WARNING: на DEBUG они могут вывести данные.
+- ffmpeg открывает исходник только как локальный файл и только в списке аудиоконтейнеров (MP4/M4A/3GP, WebM/MKV,
+  OGG, WAV, MP3, FLAC, AAC, CAF, AMR, AIFF). Нашлось в CI: ffmpeg 6.1 узнавал в мусоре «сырой» AMR и отдавал шум.
 
 ### Шаг 4 · 2026-12-05 · [PR #5](https://github.com/St1cky1/tiho-recorder/pull/5)
 - Контракт 0.4.0: `POST /uploads`, `GET`/`DELETE /uploads/{id}`, `POST /uploads/{id}/complete`; убраны

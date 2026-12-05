@@ -14,6 +14,12 @@ import (
 	"github.com/St1cky1/tiho-recorder/backend/internal/pipeline/usecase"
 )
 
+// inputFormats — демультиплексоры, которые ffmpeg может применить к исходнику: контейнеры, в которых пишут
+// телефоны, диктофоны и мессенджеры. Остальные сотни форматов закрыты: старые версии ffmpeg узнают в мусоре
+// «сырой» AMR без заголовка и выдают шум вместо ошибки, а редкие демультиплексоры — лишняя поверхность атаки
+// для чужого файла. Имя демультиплексора MP4 — «mov,mp4,m4a,3gp,3g2,mj2», совпадения одного имени достаточно.
+const inputFormats = "mov,mp4,m4a,3gp,matroska,webm,ogg,wav,w64,mp3,flac,aac,caf,amr,aiff"
+
 // FFmpeg вызывает бинарник ffmpeg. Его вывод не пишется в лог: там бывают теги файла (название, автор).
 type FFmpeg struct {
 	Bin string // путь к ffmpeg; пусто — искать в PATH
@@ -33,6 +39,8 @@ func (f FFmpeg) Prepare(ctx context.Context, input, dir string, maxSeconds float
 	limit := strconv.FormatFloat(maxSeconds+1, 'f', 3, 64)
 	cmd := exec.CommandContext(ctx, bin, //nolint:gosec // аргументы собраны здесь, путь к бинарнику из конфига
 		"-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+		// Исходник — только локальный файл и только из списка форматов: плейлисты и ссылки внутри файла не открываются.
+		"-protocol_whitelist", "file", "-format_whitelist", inputFormats,
 		"-t", limit, "-i", input,
 		"-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1",
 		"-ac", "1", "-ar", strconv.Itoa(domain.SampleRate), "-c:a", "pcm_s16le", "-f", "s16le", pcm,
