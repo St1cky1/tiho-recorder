@@ -43,7 +43,7 @@ docs/                    документы и дизайн
 backend/                 Go-сервисы: api, pipeline, позже notifier
 proto/                   gRPC-контракты
 ml/stt/                  сервис распознавания на Python
-mobile/                  Expo-приложение                 (шаг 6)
+mobile/                  Expo-приложение (iOS и Android)
 ```
 
 ## Быстрый старт
@@ -102,10 +102,45 @@ make run-pipeline                    # pipeline нативно (или make stac
 make stt-test                        # тесты сервиса без модели
 ```
 
+### Разбор: llama.cpp
+
+```sh
+brew install llama.cpp
+make llm-setup                       # модель (Qwen3-4B-Instruct-2507 Q4_K_M, ~2,4 ГБ) в ~/.cache/tiho/models
+make llm-run                         # llama-server с Metal на 127.0.0.1:8090
+```
+
+После распознавания запись переходит в `analyzing`: pipeline отправляет расшифровку модели пресета (`fast`/`smart`,
+цепочки моделей — `TIHO_LLM_PRESETS`), кладёт разбор в S3, api сохраняет выжимку, идеи и задачи со сроками
+(`analysis.completed` → `ready`). Живая проверка схемы ответа на запущенной модели:
+`cd backend && TIHO_LLM_LIVE_URL=http://127.0.0.1:8090/v1 go test -run TestLiveModel -v ./internal/pipeline/adapter/llm/`.
+
 Путь записи: `stt.requested` → pipeline скачивает исходник из S3 → ffmpeg делает PCM 16 кГц для распознавания
-и AAC-копию для плеера → STT по gRPC → расшифровка в S3 → `stt.completed` → api: статус `ready`, расшифровка,
-поиск, `GET /api/v1/recordings/{id}/audio` с Range. Прогресс виден в поле `progress` записи (`transcribing`).
+и AAC-копию для плеера → STT по gRPC → расшифровка в S3 → `stt.completed` → api: расшифровка,
+поиск, `GET /api/v1/recordings/{id}/audio` с Range (дальше — разбор, см. ниже). Прогресс виден в поле `progress` записи (`transcribing`).
 Неудачные попытки повторяются через 30 с (`TIHO_MAX_ATTEMPTS`), после последней запись получает `error`.
+
+### Мобильное приложение (mobile)
+
+Expo SDK 58, React Native, TypeScript, expo-router. Нужны Node 26, Xcode (iOS) или Android SDK с эмулятором.
+Expo Go не подходит: приложение — сборка для разработки (встроенный шрифт, позже фоновая запись).
+
+```sh
+make stack                           # api в контейнере на :8080
+make admin cmd="create-user -name Маша"   # печатает код входа из 8 цифр
+make mobile-setup                    # npm ci
+make mobile-ios                      # сборка и запуск на iOS-симуляторе (первая сборка — несколько минут)
+make mobile-test                     # типы, ESLint, Jest
+make mobile-gen                      # типы клиента из contracts/openapi.yaml
+```
+
+Адрес api задаётся при сборке: `EXPO_PUBLIC_TIHO_API_URL=http://192.168.1.20:8080 make mobile-ios`
+(по умолчанию `http://localhost:8080` — для симулятора). В сборке для разработки адрес меняется на экране кода.
+Для телефона в Wi-Fi нужны `TIHO_ALLOWED_HOSTS` и `TIHO_S3_PUBLIC_ENDPOINT` с LAN-адресом Mac (см. выше);
+Android-эмулятору хватит `adb reverse tcp:8080 tcp:8080 && adb reverse tcp:8333 tcp:8333`.
+
+Сценарии на симуляторе — Maestro (`brew tap mobile-dev-inc/tap && brew install maestro`), против `make stack`:
+`MAESTRO_CLI_NO_ANALYTICS=1 maestro test -e CODE=<код> -e NAME=Маша mobile/e2e/sign-in.yaml`.
 
 Все пароли в репозитории — только для локальной разработки. Переопределить: `cp deploy/.env.example deploy/.env`.
 

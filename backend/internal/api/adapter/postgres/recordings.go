@@ -271,6 +271,7 @@ func (r *Recordings) SaveRecording(ctx context.Context, rec domain.Recording) (d
 		PlaybackKey:     rec.PlaybackKey,
 		PlaybackBytes:   rec.PlaybackBytes,
 		Peaks:           nonNil(rec.Peaks),
+		ModelPreset:     rec.ModelPreset,
 	})
 	if err != nil {
 		return domain.Recording{}, notFound(err)
@@ -309,8 +310,10 @@ func nonNil[T any](s []T) []T {
 	return s
 }
 
-func (r *Recordings) LockStalledTranscriptions(ctx context.Context, before time.Time, limit int) ([]domain.Recording, error) {
-	rows, err := r.q.LockStalledTranscriptions(ctx, db.LockStalledTranscriptionsParams{UpdatedAt: before, Limit: int32(min(limit, 1000))}) //nolint:gosec // ограничено выше
+func (r *Recordings) LockStalledRecordings(ctx context.Context, status domain.RecordingStatus, before time.Time, limit int) ([]domain.Recording, error) {
+	rows, err := r.q.LockStalledRecordings(ctx, db.LockStalledRecordingsParams{
+		Status: string(status), Before: before, RowLimit: int32(min(limit, 1000)), //nolint:gosec // ограничено выше
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +342,7 @@ func (r *Recordings) SaveTranscript(ctx context.Context, t domain.Transcript) er
 		return fmt.Errorf("encode segments: %w", err)
 	}
 	return r.q.UpsertTranscript(ctx, db.UpsertTranscriptParams{
-		RecordingID: t.RecordingID, Text: t.Text, Language: t.Language, Model: t.Model, Segments: body,
+		RecordingID: t.RecordingID, Text: t.Text, Language: t.Language, Model: t.Model, Segments: body, S3Key: t.S3Key,
 	})
 }
 
@@ -354,10 +357,205 @@ func (r *Recordings) GetTranscript(ctx context.Context, recordingID uuid.UUID) (
 	}
 	out := domain.Transcript{
 		RecordingID: row.RecordingID, Text: row.Text, Language: row.Language, Model: row.Model,
-		Segments: make([]domain.Segment, len(segs)), CreatedAt: row.CreatedAt,
+		Segments: make([]domain.Segment, len(segs)), S3Key: row.S3Key, CreatedAt: row.CreatedAt,
 	}
 	for i, s := range segs {
 		out.Segments[i] = domain.Segment(s)
+	}
+	return out, nil
+}
+
+func (r *Recordings) UserTimezone(ctx context.Context, userID uuid.UUID) (string, error) {
+	tz, err := r.q.UserTimezone(ctx, userID)
+	return tz, notFound(err)
+}
+
+func (r *Recordings) RecordingExtras(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]domain.RecordingExtras, error) {
+	out := map[uuid.UUID]domain.RecordingExtras{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := r.q.RecordingExtras(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		preview := row.SummaryPreview
+		out[row.ID] = domain.RecordingExtras{SummaryPreview: &preview, Suggested: int(row.Suggested), Accepted: int(row.Accepted)}
+	}
+	return out, nil
+}
+
+// ─── разборы, задачи, идеи
+
+func (r *Recordings) SaveAnalysis(ctx context.Context, userID uuid.UUID, a domain.Analysis) error {
+	keyPoints, err := json.Marshal(nonNil(a.KeyPoints))
+	if err != nil {
+		return err
+	}
+	uncertainties, err := json.Marshal(nonNil(a.Uncertainties))
+	if err != nil {
+		return err
+	}
+	return r.tx(ctx, func(t *Recordings) error {
+		if err := t.q.UpsertAnalysis(ctx, db.UpsertAnalysisParams{
+			RecordingID: a.RecordingID, Title: a.Title, Category: a.Category, Summary: a.Summary,
+			KeyPoints: keyPoints, Uncertainties: uncertainties, Model: a.Model, ModelPreset: a.ModelPreset, CreatedAt: a.CreatedAt,
+		}); err != nil {
+			return err
+		}
+		if err := t.q.DeleteRecordingIdeas(ctx, a.RecordingID); err != nil {
+			return err
+		}
+		// Порядок как у задач: created_at убывает по порядку в разборе.
+		for i, text := range a.Ideas {
+			id, err := uuid.NewV7()
+			if err != nil {
+				return err
+			}
+			if err := t.q.InsertIdea(ctx, db.InsertIdeaParams{
+				ID: id, RecordingID: a.RecordingID, UserID: userID, Text: text, CreatedAt: a.CreatedAt.Add(-time.Duration(i) * time.Microsecond),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (r *Recordings) GetAnalysis(ctx context.Context, recordingID uuid.UUID) (domain.Analysis, error) {
+	row, err := r.q.GetAnalysis(ctx, recordingID)
+	if err != nil {
+		return domain.Analysis{}, notFound(err)
+	}
+	a := domain.Analysis{
+		RecordingID: row.RecordingID, Title: row.Title, Category: row.Category, Summary: row.Summary,
+		Model: row.Model, ModelPreset: row.ModelPreset, CreatedAt: row.CreatedAt,
+	}
+	if err := json.Unmarshal(row.KeyPoints, &a.KeyPoints); err != nil {
+		return domain.Analysis{}, fmt.Errorf("decode key points: %w", err)
+	}
+	if err := json.Unmarshal(row.Uncertainties, &a.Uncertainties); err != nil {
+		return domain.Analysis{}, fmt.Errorf("decode uncertainties: %w", err)
+	}
+	if a.Ideas, err = r.q.RecordingIdeas(ctx, recordingID); err != nil {
+		return domain.Analysis{}, err
+	}
+	a.KeyPoints, a.Uncertainties, a.Ideas = nonNil(a.KeyPoints), nonNil(a.Uncertainties), nonNil(a.Ideas)
+	return a, nil
+}
+
+func toTask(t db.Task, recordingTitle string) domain.Task {
+	return domain.Task{
+		ID: t.ID, RecordingID: t.RecordingID, UserID: t.UserID, RecordingTitle: recordingTitle,
+		Text: t.Text, Evidence: t.Evidence, DueHint: t.DueHint, DueAt: t.DueAt, DueHasTime: t.DueHasTime,
+		SegmentStart: t.SegmentStart, Status: domain.TaskStatus(t.Status), Edited: t.Edited,
+		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+	}
+}
+
+func (r *Recordings) RecordingTasks(ctx context.Context, recordingID uuid.UUID, forUpdate bool) ([]domain.Task, error) {
+	var (
+		rows []db.Task
+		err  error
+	)
+	if forUpdate {
+		rows, err = r.q.RecordingTasksForUpdate(ctx, recordingID)
+	} else {
+		rows, err = r.q.RecordingTasks(ctx, recordingID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Task, len(rows))
+	for i, row := range rows {
+		out[i] = toTask(row, "")
+	}
+	return out, nil
+}
+
+func (r *Recordings) DeleteTasks(ctx context.Context, ids []uuid.UUID) error {
+	return r.q.DeleteTasks(ctx, ids)
+}
+
+func (r *Recordings) InsertTasks(ctx context.Context, tasks []domain.Task) error {
+	return r.tx(ctx, func(t *Recordings) error {
+		for _, task := range tasks {
+			if err := t.q.InsertTask(ctx, db.InsertTaskParams{
+				ID: task.ID, RecordingID: task.RecordingID, UserID: task.UserID, Text: task.Text, Evidence: task.Evidence,
+				DueHint: task.DueHint, DueAt: task.DueAt, DueHasTime: task.DueHasTime, SegmentStart: task.SegmentStart,
+				CreatedAt: task.CreatedAt,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (r *Recordings) ListTasks(ctx context.Context, f usecase.TaskFilter) ([]domain.Task, error) {
+	p := db.ListTasksParams{
+		UserID: f.UserID, RecordingID: f.RecordingID, DueFrom: f.DueFrom, DueTo: f.DueTo,
+		RowLimit: int32(min(f.Limit, 100)), //nolint:gosec // ограничено выше
+	}
+	if f.Status != nil {
+		s := string(*f.Status)
+		p.Status = &s
+	}
+	if f.After != nil {
+		p.CursorCreatedAt, p.CursorID = &f.After.CreatedAt, &f.After.ID
+	}
+	rows, err := r.q.ListTasks(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Task, len(rows))
+	for i, row := range rows {
+		out[i] = toTask(db.Task{
+			ID: row.ID, RecordingID: row.RecordingID, UserID: row.UserID, Text: row.Text, Evidence: row.Evidence,
+			DueHint: row.DueHint, DueAt: row.DueAt, DueHasTime: row.DueHasTime, SegmentStart: row.SegmentStart,
+			Status: row.Status, Edited: row.Edited, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		}, row.RecordingTitle)
+	}
+	return out, nil
+}
+
+func (r *Recordings) GetTaskForUpdate(ctx context.Context, userID, id uuid.UUID) (domain.Task, error) {
+	row, err := r.q.GetTaskForUpdate(ctx, db.GetTaskForUpdateParams{ID: id, UserID: userID})
+	if err != nil {
+		return domain.Task{}, notFound(err)
+	}
+	return toTask(db.Task{
+		ID: row.ID, RecordingID: row.RecordingID, UserID: row.UserID, Text: row.Text, Evidence: row.Evidence,
+		DueHint: row.DueHint, DueAt: row.DueAt, DueHasTime: row.DueHasTime, SegmentStart: row.SegmentStart,
+		Status: row.Status, Edited: row.Edited, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+	}, row.RecordingTitle), nil
+}
+
+func (r *Recordings) SaveTask(ctx context.Context, t domain.Task) (domain.Task, error) {
+	updated, err := r.q.SaveTask(ctx, db.SaveTaskParams{
+		ID: t.ID, Text: t.Text, DueHint: t.DueHint, DueAt: t.DueAt, DueHasTime: t.DueHasTime,
+		Status: string(t.Status), Edited: t.Edited,
+	})
+	if err != nil {
+		return domain.Task{}, notFound(err)
+	}
+	t.UpdatedAt = updated
+	return t, nil
+}
+
+func (r *Recordings) ListIdeas(ctx context.Context, f usecase.IdeaFilter) ([]domain.Idea, error) {
+	p := db.ListIdeasParams{UserID: f.UserID, RowLimit: int32(min(f.Limit, 100))} //nolint:gosec // ограничено выше
+	if f.After != nil {
+		p.CursorCreatedAt, p.CursorID = &f.After.CreatedAt, &f.After.ID
+	}
+	rows, err := r.q.ListIdeas(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Idea, len(rows))
+	for i, row := range rows {
+		out[i] = domain.Idea{ID: row.ID, RecordingID: row.RecordingID, RecordingTitle: row.RecordingTitle, Text: row.Text, CreatedAt: row.CreatedAt}
 	}
 	return out, nil
 }

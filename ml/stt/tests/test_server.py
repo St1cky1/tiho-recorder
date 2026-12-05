@@ -134,3 +134,22 @@ def test_config_from_env():
     assert (cfg.model, cfg.concurrency, cfg.log_level, cfg.listen) == ("small", 2, "DEBUG", "127.0.0.1:50051")
     with pytest.raises(ValueError):
         from_env({"TIHO_STT_BEAM_SIZE": "0"})
+
+
+def test_split_sentences():
+    from tiho_stt.engines import Word, split_sentences
+
+    words = [
+        Word(0.0, 0.4, " Купить"), Word(0.4, 0.9, " хлеб."), Word(1.2, 1.6, " А"), Word(1.6, 2.0, " в"),
+        Word(2.0, 2.6, " пятницу?"), Word(3.0, 3.5, " «Позвонить"), Word(3.5, 4.0, " маме!»"),
+        Word(4.1, 4.5, " и"), Word(4.5, 5.0, " всё"),
+    ]
+    got = [(s.start, s.end, s.text) for s in split_sentences(words)]
+    assert got == [
+        (0.0, 0.9, "Купить хлеб."),
+        (1.2, 2.6, "А в пятницу?"),
+        (3.0, 4.0, "«Позвонить маме!»"),
+        (4.1, 5.0, "и всё"),
+    ]
+    assert split_sentences([]) == []
+    assert from_env({"TIHO_STT_SENTENCES": "0"}).sentences is False

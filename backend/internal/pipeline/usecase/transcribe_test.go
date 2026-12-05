@@ -48,6 +48,15 @@ func (o *objects) Put(_ context.Context, key string, data []byte, ct string) err
 	return nil
 }
 
+func (o *objects) Read(_ context.Context, key string, _ int64) ([]byte, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if data, ok := o.files[key]; ok && !o.missing {
+		return data, nil
+	}
+	return nil, usecase.ErrObjectNotFound
+}
+
 type audio struct {
 	err     error
 	samples int64

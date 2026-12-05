@@ -360,6 +360,7 @@ type ListInput struct {
 // RecordingPage — страница архива.
 type RecordingPage struct {
 	Items      []domain.Recording
+	Extras     map[uuid.UUID]domain.RecordingExtras // выжимка и счётчики задач; записей без разбора нет
 	NextCursor *string
 	// ServerTime — передать как updated_since в следующем опросе. Сдвинуто назад на запас, чтобы не потерять
 	// изменения из транзакций, начатых раньше запроса; клиент может получить повторы и сверяет их по id и version.
@@ -401,7 +402,15 @@ func (r *Recordings) List(ctx context.Context, p domain.Principal, in ListInput)
 	if err != nil {
 		return RecordingPage{}, err
 	}
-	page := RecordingPage{Items: items, ServerTime: serverTime}
+	ids := make([]uuid.UUID, len(items))
+	for i, it := range items {
+		ids[i] = it.ID
+	}
+	extras, err := r.store.RecordingExtras(ctx, ids)
+	if err != nil {
+		return RecordingPage{}, err
+	}
+	page := RecordingPage{Items: items, Extras: extras, ServerTime: serverTime}
 	if len(items) == f.Limit {
 		last := items[len(items)-1]
 		c := encodeCursor(RecordingCursor{CreatedAt: last.CreatedAt, ID: last.ID})
@@ -444,18 +453,8 @@ func (r *Recordings) Get(ctx context.Context, p domain.Principal, id uuid.UUID) 
 	return r.detail(ctx, rec)
 }
 
-// detail дополняет запись расшифровкой: каждый ответ с RecordingDetail несёт её целиком,
-// чтобы клиент мог заменить карточку ответом на любое действие.
 func (r *Recordings) detail(ctx context.Context, rec domain.Recording) (domain.RecordingDetail, error) {
-	d := domain.RecordingDetail{Recording: rec}
-	t, err := r.store.GetTranscript(ctx, rec.ID)
-	switch {
-	case err == nil:
-		d.Transcript = &t
-	case !errors.Is(err, domain.ErrNotFound):
-		return domain.RecordingDetail{}, err
-	}
-	return d, nil
+	return loadDetail(ctx, r.store, rec)
 }
 
 // change применяет fn к записи под блокировкой строки и сохраняет результат.
@@ -498,14 +497,35 @@ func (r *Recordings) Cancel(ctx context.Context, p domain.Principal, id uuid.UUI
 	return r.change(ctx, p, id, func(_ RecordingStore, rec *domain.Recording) error { return rec.Cancel() })
 }
 
-// Retry — повторить обработку после ошибки или отмены. Событие уходит в outbox в той же транзакции.
+// Retry — повторить обработку после ошибки или отмены. С готовой расшифровкой повторяется только разбор.
+// Событие уходит в outbox в той же транзакции.
 func (r *Recordings) Retry(ctx context.Context, p domain.Principal, id uuid.UUID) (domain.RecordingDetail, error) {
-	return r.change(ctx, p, id, func(s RecordingStore, rec *domain.Recording) error {
-		if err := rec.Retry(); err != nil {
+	var out domain.Recording
+	err := r.store.InTx(ctx, func(s RecordingStore) error {
+		rec, err := s.GetRecordingForUpdate(ctx, p.UserID, id)
+		if err != nil {
 			return err
 		}
-		return s.EnqueueEvent(ctx, events.STTRequested, sttRequest(*rec, r.clock()))
+		_, err = s.GetTranscript(ctx, rec.ID)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		hasTranscript := err == nil
+		if err := rec.Retry(hasTranscript); err != nil {
+			return err
+		}
+		if out, err = s.SaveRecording(ctx, rec); err != nil {
+			return err
+		}
+		if hasTranscript {
+			return enqueueAnalysis(ctx, s, out, r.clock())
+		}
+		return s.EnqueueEvent(ctx, events.STTRequested, sttRequest(out, r.clock()))
 	})
+	if err != nil {
+		return domain.RecordingDetail{}, err
+	}
+	return r.detail(ctx, out)
 }
 
 // Delete удаляет запись навсегда (только из корзины): файлы в S3, затем запись и всё производное (GDPR).

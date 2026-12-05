@@ -1,0 +1,65 @@
+# Вход по коду против настоящего api (make stack). Код — из `make admin cmd="create-user -name Маша"`:
+#   MAESTRO_CLI_NO_ANALYTICS=1 maestro test --test-output-dir /tmp/tiho-e2e -e CODE=<8 цифр> -e NAME=Маша mobile/e2e/sign-in.yaml
+appId: app.tiho.recorder
+name: Вход по коду
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible: 'Наговори — остальное сделаем мы'
+    timeout: 60000
+- takeScreenshot: 01-onboarding
+- tapOn:
+    id: onboarding-code
+- assertVisible: 'Код приглашения.*'
+# Неверный код: ячейки очищаются, видна ошибка.
+- tapOn: { id: key-0 }
+- tapOn: { id: key-0 }
+- tapOn: { id: key-0 }
+- tapOn: { id: key-0 }
+- tapOn: { id: key-0 }
+- takeScreenshot: 02-code-partial
+- tapOn: { id: key-0 }
+- tapOn: { id: key-0 }
+- tapOn: { id: key-1 }
+- extendedWaitUntil:
+    visible: 'Код не подошёл.*'
+    timeout: 10000
+- takeScreenshot: 03-code-invalid
+# Настоящий код из переменной CODE.
+- tapOn: { id: 'key-${CODE[0]}' }
+- tapOn: { id: 'key-${CODE[1]}' }
+- tapOn: { id: 'key-${CODE[2]}' }
+- tapOn: { id: 'key-${CODE[3]}' }
+- tapOn: { id: 'key-${CODE[4]}' }
+- tapOn: { id: 'key-${CODE[5]}' }
+- tapOn: { id: 'key-${CODE[6]}' }
+- tapOn: { id: 'key-${CODE[7]}' }
+- extendedWaitUntil:
+    visible: 'Привет, ${NAME}.*'
+    timeout: 15000
+- takeScreenshot: 04-home
+- tapOn: { id: tab-menu }
+- extendedWaitUntil:
+    visible: 'это устройство'
+    timeout: 10000
+- takeScreenshot: 05-menu
+- tapOn: { id: tab-record }
+- assertVisible: 'Запись.*'
+- takeScreenshot: 06-record
+- tapOn: Закрыть
+# Перезапуск: сеанс восстанавливается из SecureStore.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 'Привет, ${NAME}.*'
+    timeout: 60000
+# Выход: снова экран кода.
+- tapOn: { id: tab-menu }
+- tapOn: { id: sign-out }
+- tapOn: Выйти
+- extendedWaitUntil:
+    visible: 'Код приглашения.*'
+    timeout: 10000
+- takeScreenshot: 07-signed-out

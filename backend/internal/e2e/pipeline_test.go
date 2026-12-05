@@ -1,6 +1,7 @@
 // Package e2e_test — сквозной путь записи через все Go-сервисы на настоящей инфраструктуре:
-// загрузка по HTTP → outbox → RabbitMQ → pipeline (настоящий ffmpeg, фейковый STT по gRPC) → события →
-// api → карточка, поиск, плеер, удаление. Аудио синтетическое (тон), тексты вымышленные.
+// загрузка по HTTP → outbox → RabbitMQ → pipeline (настоящий ffmpeg, фейковый STT по gRPC, фейковый llama.cpp
+// по HTTP) → события → api → карточка с разбором и задачами, поиск, плеер, удаление. Аудио синтетическое (тон),
+// тексты вымышленные.
 package e2e_test
 
 import (
@@ -15,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -31,6 +33,7 @@ import (
 	"github.com/St1cky1/tiho-recorder/backend/internal/events"
 	pipeconsumer "github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/consumer"
 	"github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/ffmpeg"
+	"github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/llm"
 	pipes3 "github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/s3"
 	"github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/stt"
 	"github.com/St1cky1/tiho-recorder/backend/internal/pipeline/adapter/stt/stttest"
@@ -55,6 +58,31 @@ type system struct {
 	api   *httptest.Server
 	token string
 	logs  *syncBuffer
+}
+
+// dayAfterTomorrow — дата «послезавтра» из календаря в промпте: фейковая модель берёт день оттуда, как настоящая.
+var dayAfterTomorrow = regexp.MustCompile(`(\d{4}-\d{2}-\d{2}) — послезавтра`)
+
+// fakeLLM — llama-server с одним ответом по схеме. Задача ссылается на второй фрагмент и срок «послезавтра».
+func fakeLLM(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []struct{ Content string } `json:"messages"`
+		}
+		if r.URL.Path != "/v1/chat/completions" || json.NewDecoder(r.Body).Decode(&req) != nil || len(req.Messages) != 2 {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		day := dayAfterTomorrow.FindStringSubmatch(req.Messages[1].Content)[1]
+		content := `{"title":"Ужин и звонок маме","category":"Личное","summary":"Купить хлеб к ужину и позвонить маме.",
+			"key_points":["Хлеб к ужину"],"ideas":["Испечь хлеб самим"],"uncertainties":[],"tasks":[
+			{"text":"Купить хлеб","evidence":"купить хлеба к ужину","due_hint":"","due_date":null,"due_time":null,"segment":0},
+			{"text":"Позвонить маме","evidence":"позвонить маме","due_hint":"послезавтра","due_date":"` + day + `","due_time":"18:30","segment":1}]}`
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]string{"content": content}, "finish_reason": "stop"}}})
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/v1"
 }
 
 // start поднимает api (HTTP, relay, потребители) и pipeline поверх общей инфраструктуры.
@@ -87,15 +115,15 @@ func start(t *testing.T, sttAddr string) *system {
 		Limits:       domain.UploadLimits{MaxBytes: 10 << 20, MaxDurationSeconds: 60},
 		ModelPresets: []string{"fast"}, UploadTTL: time.Hour, PartURLTTL: time.Hour, GetURLTTL: time.Minute,
 	}, nil)
+	apiPub := rabbitmq.NewPublisher(amqpURL, "tiho-api", events.AnalysisQueue("fast"))
+	t.Cleanup(func() { _ = apiPub.Close() })
 	srv := httptest.NewServer(httpadapter.NewRouter(httpadapter.Options{
 		Log: log, System: usecase.NewSystem(pool, domain.RegistrationClosed, usecase.Limits{MaxUploadBytes: 1, MaxDurationSeconds: 1}),
-		Accounts: accounts, Recordings: recordings, AllowedHosts: []string{"127.0.0.1"},
-		RequestTimeout: 10 * time.Second, MaxBodyBytes: 1 << 16, CookieSecure: true,
+		Accounts: accounts, Recordings: recordings, Analyses: usecase.NewAnalyses(store, apiPub, []string{"fast"}, nil),
+		AllowedHosts: []string{"127.0.0.1"}, RequestTimeout: 10 * time.Second, MaxBodyBytes: 1 << 16, CookieSecure: true,
 	}))
 	t.Cleanup(srv.Close)
 
-	apiPub := rabbitmq.NewPublisher(amqpURL, "tiho-api")
-	t.Cleanup(func() { _ = apiPub.Close() })
 	relay := usecase.NewOutboxRelay(store.Outbox(), apiPub, nil)
 	wg.Go(func() {
 		for ctx.Err() == nil {
@@ -125,6 +153,14 @@ func start(t *testing.T, sttAddr string) *system {
 	}, log, nil)
 	pc := rabbitmq.NewConsumer(rabbitmq.ConsumerConfig{URL: amqpURL, App: "tiho-pipeline", Queue: events.STTRequested, Prefetch: 1, MaxAttempts: 2, Log: log})
 	wg.Go(func() { pc.Run(ctx, pipeconsumer.STTRequested(transcriber)) })
+	analyzer := pipeusecase.NewAnalyzer(writer, llm.New("", 0), pipePub, pipeusecase.AnalyzerConfig{
+		Presets: map[string][]pipeusecase.Model{"fast": {{URL: fakeLLM(t), Name: "fake-llm"}}},
+	}, log, nil)
+	ac := rabbitmq.NewConsumer(rabbitmq.ConsumerConfig{URL: amqpURL, App: "tiho-pipeline", Queue: events.AnalysisQueue("fast"), Prefetch: 1, MaxAttempts: 2, Log: log})
+	wg.Go(func() { ac.Run(ctx, pipeconsumer.AnalysisRequested(analyzer)) })
+	for !ac.Ready() && ctx.Err() == nil {
+		time.Sleep(20 * time.Millisecond)
+	}
 
 	role := "admin"
 	_, code, err := accounts.CreateUser(t.Context(), usecase.SystemAdmin, "Админ", &role)
@@ -247,6 +283,64 @@ func TestRecordingGoesThroughPipeline(t *testing.T) {
 	if b["transcript"] != "Нужно купить хлеба к ужину. Позвонить маме в пятницу." || b["language"] != "ru" || b["audio_ready"] != true {
 		t.Fatalf("detail = %s", r.raw)
 	}
+	// Разбор: название из модели, задачи со сроком и моментом в записи.
+	analysis, _ := b["analysis"].(map[string]any)
+	if b["title"] != "Ужин и звонок маме" || analysis == nil || analysis["model"] != "fake-llm" || analysis["model_preset"] != "fast" ||
+		b["summary_preview"] != "Купить хлеб к ужину и позвонить маме." || b["pending_model_preset"] != nil {
+		t.Fatalf("analysis = %s", r.raw)
+	}
+	tasks := b["tasks"].([]any)
+	call := tasks[1].(map[string]any)
+	if len(tasks) != 2 || call["text"] != "Позвонить маме" || call["status"] != "suggested" || call["due_has_time"] != true ||
+		call["segment_start"].(float64) < 1.4 || call["due_at"] == nil || tasks[0].(map[string]any)["due_at"] != nil {
+		t.Fatalf("tasks = %v", tasks)
+	}
+	due, _ := time.Parse(time.RFC3339, call["due_at"].(string))
+	berlin, _ := time.LoadLocation("Europe/Berlin")
+	if local := due.In(berlin); local.Hour() != 18 || local.Minute() != 30 || local.YearDay() != time.Now().In(berlin).AddDate(0, 0, 2).YearDay() {
+		t.Errorf("due_at = %s (Berlin %s)", call["due_at"], local)
+	}
+
+	// Принять задачу и убрать срок (due_at: null — не то же, что отсутствие поля).
+	taskID := call["id"].(string)
+	if r := s.do("PATCH", "/api/v1/tasks/"+taskID, map[string]any{"status": "accepted"}, nil); r.status != http.StatusOK ||
+		r.body["status"] != "accepted" || r.body["due_at"] == nil || r.body["recording_title"] != "Ужин и звонок маме" {
+		t.Fatalf("accept: %d %s", r.status, r.raw)
+	}
+	if r := s.do("PATCH", "/api/v1/tasks/"+taskID, map[string]any{"due_at": nil}, nil); r.status != http.StatusOK || r.body["due_at"] != nil || r.body["edited"] != true {
+		t.Fatalf("clear due: %d %s", r.status, r.raw)
+	}
+	if r := s.do("PATCH", "/api/v1/tasks/"+taskID, map[string]any{"status": "someday"}, nil); r.status != http.StatusBadRequest {
+		t.Errorf("bad status: %d", r.status)
+	}
+	if r := s.do("GET", "/api/v1/tasks?status=accepted", nil, nil); r.status != http.StatusOK || len(r.body["items"].([]any)) != 1 {
+		t.Errorf("accepted tasks: %d %s", r.status, r.raw)
+	}
+	if r := s.do("GET", "/api/v1/ideas", nil, nil); len(r.body["items"].([]any)) != 1 {
+		t.Errorf("ideas: %s", r.raw)
+	}
+	if r := s.do("GET", "/api/v1/models", nil, nil); r.body["default"] != "fast" || r.body["items"].([]any)[0].(map[string]any)["available"] != true {
+		t.Errorf("models: %s", r.raw)
+	}
+	exp := s.do("GET", "/api/v1/recordings/"+id+"/export?section=all&format=txt", nil, nil)
+	if exp.status != http.StatusOK || !strings.HasPrefix(exp.header.Get("Content-Type"), "text/plain") ||
+		!strings.Contains(string(exp.raw), "[ ] Купить хлеб") || !strings.Contains(string(exp.raw), "[0:01] Позвонить маме в пятницу.") {
+		t.Errorf("export: %d %v\n%s", exp.status, exp.header, exp.raw)
+	}
+
+	// Переразбор тем же пресетом: принятая задача остаётся, нетронутое предложение не дублируется.
+	if r := s.do("POST", "/api/v1/recordings/"+id+"/reanalyze", map[string]any{"model_preset": "fast"}, nil); r.status != http.StatusAccepted ||
+		r.body["status"] != "analyzing" || r.body["pending_model_preset"] != "fast" {
+		t.Fatalf("reanalyze: %d %s", r.status, r.raw)
+	}
+	r = s.waitStatus(id, "ready")
+	if tasks := r.body["tasks"].([]any); len(tasks) != 2 {
+		t.Errorf("tasks after reanalysis: %v", tasks)
+	}
+	if r := s.do("POST", "/api/v1/recordings/"+id+"/reanalyze", map[string]any{"model_preset": "smart"}, nil); r.status != http.StatusBadRequest {
+		t.Errorf("unknown preset: %d %s", r.status, r.raw)
+	}
+	b = r.body
 	if d := b["duration_seconds"].(float64); d < 2.9 || d > 3.2 {
 		t.Errorf("duration = %v", d)
 	}
@@ -259,7 +353,8 @@ func TestRecordingGoesThroughPipeline(t *testing.T) {
 	}
 
 	list := s.do("GET", "/api/v1/recordings?q=хлеб", nil, nil)
-	if items := list.body["items"].([]any); len(items) != 1 || items[0].(map[string]any)["audio_ready"] != true {
+	if items := list.body["items"].([]any); len(items) != 1 || items[0].(map[string]any)["audio_ready"] != true ||
+		items[0].(map[string]any)["task_counts"].(map[string]any)["accepted"].(float64) != 1 {
 		t.Errorf("search: %s", list.raw)
 	}
 
@@ -282,9 +377,9 @@ func TestRecordingGoesThroughPipeline(t *testing.T) {
 	}
 	s.token = token
 
-	// В логах ни расшифровки, ни имени файла.
+	// В логах ни расшифровки, ни разбора, ни имени файла.
 	logs := s.logs.String()
-	for _, secret := range []string{"хлеб", "маме", "Покупки"} {
+	for _, secret := range []string{"хлеб", "маме", "Покупки", "Ужин", "ужин"} {
 		if strings.Contains(logs, secret) {
 			t.Errorf("logs contain %q", secret)
 		}

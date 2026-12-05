@@ -82,6 +82,9 @@ func (h *handlers) ListRecordings(ctx context.Context, req oapi.ListRecordingsRe
 	items := make([]oapi.RecordingSummary, len(page.Items))
 	for i, r := range page.Items {
 		items[i] = toRecordingSummary(r)
+		if ex, ok := page.Extras[r.ID]; ok {
+			items[i].SummaryPreview, items[i].TaskCounts = ex.SummaryPreview, taskCounts(ex.Suggested, ex.Accepted)
+		}
 	}
 	return oapi.ListRecordings200JSONResponse{Items: items, NextCursor: page.NextCursor, ServerTime: &page.ServerTime}, nil
 }
@@ -219,27 +222,43 @@ func toRecordingDetail(d domain.RecordingDetail) oapi.RecordingDetail {
 	s := toRecordingSummary(d.Recording)
 	source := oapi.RecordingDetailSource(d.Source)
 	out := oapi.RecordingDetail{
-		Id:              s.Id,
-		Title:           s.Title,
-		Category:        s.Category,
-		Status:          s.Status,
-		Progress:        s.Progress,
-		Favorite:        s.Favorite,
-		CreatedAt:       s.CreatedAt,
-		UpdatedAt:       s.UpdatedAt,
-		DeletedAt:       s.DeletedAt,
-		RecordedAt:      s.RecordedAt,
-		Version:         s.Version,
-		AudioReady:      s.AudioReady,
-		Peaks:           s.Peaks,
-		DurationSeconds: s.DurationSeconds,
-		Bytes:           s.Bytes,
-		Filename:        s.Filename,
-		Source:          &source,
-		Error:           s.Error,
-		Transcript:      "",
-		Segments:        []oapi.Segment{},
-		Tasks:           []oapi.Task{},
+		Id:                 s.Id,
+		Title:              s.Title,
+		Category:           s.Category,
+		Status:             s.Status,
+		Progress:           s.Progress,
+		Favorite:           s.Favorite,
+		CreatedAt:          s.CreatedAt,
+		UpdatedAt:          s.UpdatedAt,
+		DeletedAt:          s.DeletedAt,
+		RecordedAt:         s.RecordedAt,
+		Version:            s.Version,
+		AudioReady:         s.AudioReady,
+		Peaks:              s.Peaks,
+		DurationSeconds:    s.DurationSeconds,
+		Bytes:              s.Bytes,
+		Filename:           s.Filename,
+		Source:             &source,
+		Error:              s.Error,
+		Transcript:         "",
+		Segments:           []oapi.Segment{},
+		Tasks:              make([]oapi.Task, len(d.Tasks)),
+		PendingModelPreset: d.PendingPreset(),
+	}
+	var suggested, accepted int
+	for i, t := range d.Tasks {
+		out.Tasks[i] = toTask(t)
+		switch t.Status {
+		case domain.TaskSuggested:
+			suggested++
+		case domain.TaskAccepted:
+			accepted++
+		}
+	}
+	if a := d.Analysis; a != nil {
+		out.Analysis = toAnalysis(*a)
+		preview := string([]rune(a.Summary)[:min(len([]rune(a.Summary)), 300)])
+		out.SummaryPreview, out.TaskCounts = &preview, taskCounts(suggested, accepted)
 	}
 	if t := d.Transcript; t != nil {
 		out.Transcript = t.Text
@@ -263,5 +282,21 @@ func toProcessingError(r domain.Recording) *oapi.ProcessingError {
 	if r.ErrorMessage != nil {
 		msg = *r.ErrorMessage
 	}
-	return &oapi.ProcessingError{Code: oapi.ProcessingErrorCode(*r.ErrorCode), Message: msg}
+	out := &oapi.ProcessingError{Code: oapi.ProcessingErrorCode(*r.ErrorCode), Message: msg}
+	if *r.ErrorCode == domain.ErrorAnalysisFailed {
+		available := true // разбор начинается только с готовой расшифровкой
+		out.TranscriptAvailable = &available
+	}
+	return out
+}
+
+// taskCounts — счётчики задач карточки (тип ответа — анонимная структура контракта).
+func taskCounts(suggested, accepted int) *struct {
+	Accepted  *int `json:"accepted,omitempty"`
+	Suggested *int `json:"suggested,omitempty"`
+} {
+	return &struct {
+		Accepted  *int `json:"accepted,omitempty"`
+		Suggested *int `json:"suggested,omitempty"`
+	}{Accepted: &accepted, Suggested: &suggested}
 }

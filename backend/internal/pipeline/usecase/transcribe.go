@@ -49,7 +49,7 @@ func NewTranscriber(objects Objects, audio Audio, stt Recognizer, pub Publisher,
 }
 
 // ErrBadRequest — сообщение нарушает контракт: повтор не поможет.
-var ErrBadRequest = errors.New("malformed stt request")
+var ErrBadRequest = errors.New("malformed pipeline request")
 
 // classify возвращает код ошибки для api и признак того, что ошибка окончательная.
 func classify(err error) (code string, permanent bool) {

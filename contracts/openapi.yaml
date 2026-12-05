@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Тихо API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Публичный REST-контракт «Тихо»: мобильное приложение и веб-админка.
 
@@ -719,10 +719,13 @@ paths:
     get:
       tags: [tasks]
       summary: Задачи из всех записей
+      description: 'Новые сверху. Задачи записей в корзине не показываются.'
       operationId: listTasks
       parameters:
         - { name: status, in: query, schema: { $ref: '#/components/schemas/TaskStatus' } }
         - { name: recording_id, in: query, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: due_from, in: query, description: 'Только задачи со сроком не раньше (для календаря)', schema: { type: string, format: date-time } }
+        - { name: due_to, in: query, description: 'Только задачи со сроком раньше', schema: { type: string, format: date-time } }
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
       responses:
@@ -757,6 +760,14 @@ paths:
                 status: { $ref: '#/components/schemas/TaskStatus' }
                 text: { type: string, minLength: 1, maxLength: 4000 }
                 due_hint: { type: string, maxLength: 4000 }
+                due_at:
+                  type: [string, 'null']
+                  format: date-time
+                  description: 'null — убрать срок и напоминание'
+                  x-go-type: nullable.Nullable[time.Time]
+                  x-go-type-import: { path: github.com/oapi-codegen/nullable }
+                  x-go-type-skip-optional-pointer: true
+                due_has_time: { type: boolean, description: 'По умолчанию true, если задан due_at' }
       responses:
         '200':
           description: Обновлено
@@ -785,16 +796,7 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items:
-                    type: array
-                    items:
-                      type: object
-                      required: [text, recording_id, recording_title, created_at]
-                      properties:
-                        text: { type: string }
-                        recording_id: { $ref: '#/components/schemas/Id' }
-                        recording_title: { type: string }
-                        created_at: { type: string, format: date-time }
+                  items: { type: array, items: { $ref: '#/components/schemas/Idea' } }
                   next_cursor: { type: [string, 'null'] }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
@@ -1344,13 +1346,22 @@ components:
         model_preset: { type: string, example: smart }
         created_at: { type: string, format: date-time }
 
+    Idea:
+      type: object
+      required: [text, recording_id, recording_title, created_at]
+      properties:
+        text: { type: string }
+        recording_id: { $ref: '#/components/schemas/Id' }
+        recording_title: { type: string }
+        created_at: { type: string, format: date-time }
+
     TaskStatus:
       type: string
       enum: [suggested, accepted, dismissed, done]
 
     Task:
       type: object
-      required: [id, recording_id, text, evidence, due_hint, status, created_at]
+      required: [id, recording_id, text, evidence, due_hint, due_at, due_has_time, segment_start, status, created_at]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         recording_id: { $ref: '#/components/schemas/Id' }
@@ -1358,6 +1369,15 @@ components:
         text: { type: string }
         evidence: { type: string, description: 'Основание в записи' }
         due_hint: { type: string, description: 'Исходная формулировка срока или пустая строка. Дата не выдумывается.' }
+        due_at:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Срок, когда он назван в записи: «в пятницу» превращается в дату относительно recorded_at (или created_at)
+            по часовому поясу пользователя. Без названного времени — 09:00 по поясу пользователя и due_has_time=false.
+            Принятая задача со сроком — подтверждённое напоминание: приложение ставит локальное уведомление на due_at.
+        due_has_time: { type: boolean, description: 'Время названо в записи (или задано пользователем); иначе показывать только дату' }
+        segment_start: { type: [number, 'null'], minimum: 0, description: 'Момент записи в секундах, где сказано о задаче («▶ 0:41»)' }
         status: { $ref: '#/components/schemas/TaskStatus' }
         edited: { type: boolean }
         created_at: { type: string, format: date-time }

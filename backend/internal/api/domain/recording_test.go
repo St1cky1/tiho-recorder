@@ -21,10 +21,15 @@ func TestRecordingTransitions(t *testing.T) {
 		{"cancel queued", StatusQueued, false, (*Recording).Cancel, StatusCanceled, 2, nil},
 		{"cancel analyzing", StatusAnalyzing, false, (*Recording).Cancel, StatusCanceled, 2, nil},
 		{"cancel ready", StatusReady, false, (*Recording).Cancel, StatusReady, 1, ErrInvalidState},
-		{"retry error", StatusError, false, (*Recording).Retry, StatusQueued, 2, nil},
-		{"retry canceled", StatusCanceled, false, (*Recording).Retry, StatusQueued, 2, nil},
-		{"retry ready", StatusReady, false, (*Recording).Retry, StatusReady, 1, ErrInvalidState},
-		{"retry in trash", StatusError, true, (*Recording).Retry, StatusError, 1, ErrInvalidState},
+		{"retry error", StatusError, false, retry(false), StatusQueued, 2, nil},
+		{"retry canceled", StatusCanceled, false, retry(false), StatusQueued, 2, nil},
+		{"retry with transcript analyzes", StatusError, false, retry(true), StatusAnalyzing, 2, nil},
+		{"retry ready", StatusReady, false, retry(false), StatusReady, 1, ErrInvalidState},
+		{"retry in trash", StatusError, true, retry(true), StatusError, 1, ErrInvalidState},
+		{"reanalyze ready", StatusReady, false, reanalyze, StatusAnalyzing, 2, nil},
+		{"reanalyze error", StatusError, false, reanalyze, StatusAnalyzing, 2, nil},
+		{"reanalyze active", StatusAnalyzing, false, reanalyze, StatusAnalyzing, 1, ErrInvalidState},
+		{"reanalyze in trash", StatusReady, true, reanalyze, StatusReady, 1, ErrInvalidState},
 		{"trash active cancels", StatusTranscribing, false, func(r *Recording) error { return r.Trash(now) }, StatusCanceled, 2, nil},
 		{"trash ready keeps status", StatusReady, false, func(r *Recording) error { return r.Trash(now) }, StatusReady, 1, nil},
 		{"trash twice", StatusReady, true, func(r *Recording) error { return r.Trash(now) }, StatusReady, 1, ErrInvalidState},
@@ -42,13 +47,19 @@ func TestRecordingTransitions(t *testing.T) {
 	}
 	code := "no_speech"
 	r := &Recording{Status: StatusError, Version: 1, ErrorCode: &code}
-	if err := r.Retry(); err != nil || r.ErrorCode != nil {
+	if err := r.Retry(false); err != nil || r.ErrorCode != nil {
 		t.Errorf("retry keeps error: %v", r.ErrorCode)
 	}
 	if err := (&Recording{}).CheckPurge(); !errors.Is(err, ErrNotInTrash) {
 		t.Errorf("purge outside trash: %v", err)
 	}
 }
+
+func retry(hasTranscript bool) func(*Recording) error {
+	return func(r *Recording) error { return r.Retry(hasTranscript) }
+}
+
+func reanalyze(r *Recording) error { return r.Reanalyze("smart") }
 
 func TestRecordingApply(t *testing.T) {
 	r := &Recording{Title: "a"}

@@ -21,6 +21,8 @@
 
 # Go
 /backend/bin/
+/backend/api
+/backend/pipeline
 coverage.out
 
 # Python

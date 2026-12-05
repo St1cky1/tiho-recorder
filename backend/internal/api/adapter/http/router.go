@@ -22,6 +22,7 @@ type Options struct {
 	System         *usecase.System
 	Accounts       *usecase.Accounts
 	Recordings     *usecase.Recordings
+	Analyses       *usecase.Analyses
 	AllowedHosts   []string
 	RequestTimeout time.Duration
 	MaxBodyBytes   int64
@@ -47,7 +48,7 @@ func NewRouter(o Options) http.Handler {
 	})
 
 	auth := &authenticator{accounts: o.Accounts, cookieSecure: o.CookieSecure}
-	h := &handlers{log: o.Log, system: o.System, accounts: o.Accounts, recordings: o.Recordings, auth: auth}
+	h := &handlers{log: o.Log, system: o.System, accounts: o.Accounts, recordings: o.Recordings, analyses: o.Analyses, auth: auth}
 	r.Get(ReadyPath, h.ready)
 	r.With(auth.middleware).Get(PlaybackPath, h.playback)
 
@@ -69,6 +70,7 @@ type handlers struct {
 	system     *usecase.System
 	accounts   *usecase.Accounts
 	recordings *usecase.Recordings
+	analyses   *usecase.Analyses
 	auth       *authenticator
 }
 
