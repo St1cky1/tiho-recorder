@@ -140,7 +140,8 @@ make mobile-gen                      # типы клиента из contracts/op
 Android-эмулятору хватит `adb reverse tcp:8080 tcp:8080 && adb reverse tcp:8333 tcp:8333`.
 
 Сценарии на симуляторе — Maestro (`brew tap mobile-dev-inc/tap && brew install maestro`), против `make stack`:
-`MAESTRO_CLI_NO_ANALYTICS=1 maestro test -e CODE=<код> -e NAME=Маша mobile/e2e/sign-in.yaml`.
+`MAESTRO_CLI_NO_ANALYTICS=1 maestro test -e CODE=<код> -e NAME=Маша mobile/e2e/sign-in.yaml` (вход) и
+`mobile/e2e/record.yaml` (запись и отправка; микрофон симулятора — микрофон Mac, код каждый раз новый).
 
 Все пароли в репозитории — только для локальной разработки. Переопределить: `cp deploy/.env.example deploy/.env`.
 

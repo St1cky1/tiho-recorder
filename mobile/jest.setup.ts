@@ -11,3 +11,25 @@ jest.mock('expo-secure-store', () => {
 });
 
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(async () => undefined) }));
+
+jest.mock('expo-network', () => ({
+  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
+  getNetworkStateAsync: jest.fn(async () => ({ isConnected: true, isInternetReachable: true })),
+}));
+
+// Фоновых задач в тестах нет: очередь будят вход, сеть и возврат в приложение.
+jest.mock('expo-task-manager', () => ({
+  defineTask: jest.fn(),
+  isTaskRegisteredAsync: jest.fn(async () => false),
+}));
+jest.mock('expo-background-task', () => ({
+  BackgroundTaskResult: { Success: 1, Failed: 2 },
+  BackgroundTaskStatus: { Restricted: 1, Available: 2 },
+  getStatusAsync: jest.fn(async () => 1),
+  registerTaskAsync: jest.fn(async () => undefined),
+}));
+
+jest.mock('expo-crypto', () => ({ randomUUID: () => require('node:crypto').randomUUID() }));
+
+// Файлы очереди в тестах — в памяти (см. test/memoryFiles.ts).
+jest.mock('@/upload/native', () => require('./test/memoryFiles'));

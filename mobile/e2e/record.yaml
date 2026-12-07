@@ -1,0 +1,58 @@
+# Запись с микрофона и отправка против настоящего api (make stack). Микрофон симулятора — микрофон Mac.
+#   MAESTRO_CLI_NO_ANALYTICS=1 maestro test --test-output-dir /tmp/tiho-e2e -e CODE=<8 цифр> -e NAME=Маша mobile/e2e/record.yaml
+appId: app.tiho.recorder
+name: Запись и отправка
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    permissions: { microphone: allow }
+- extendedWaitUntil:
+    visible: 'Наговори — остальное сделаем мы'
+    timeout: 60000
+- tapOn: { id: onboarding-code }
+- tapOn: { id: 'key-${CODE[0]}' }
+- tapOn: { id: 'key-${CODE[1]}' }
+- tapOn: { id: 'key-${CODE[2]}' }
+- tapOn: { id: 'key-${CODE[3]}' }
+- tapOn: { id: 'key-${CODE[4]}' }
+- tapOn: { id: 'key-${CODE[5]}' }
+- tapOn: { id: 'key-${CODE[6]}' }
+- tapOn: { id: 'key-${CODE[7]}' }
+- extendedWaitUntil:
+    visible: 'Привет, ${NAME}.*'
+    timeout: 15000
+
+# Запись: старт по кнопке на главной, пауза, продолжение.
+- tapOn: { id: home-record }
+- extendedWaitUntil:
+    visible: '00:0[3-9]'
+    timeout: 15000
+- takeScreenshot: 10-recording
+- tapOn: { id: record-pause }
+- assertVisible: { id: record-state, text: 'Пауза' }
+- takeScreenshot: 11-paused
+- tapOn: { id: record-pause }
+- extendedWaitUntil:
+    visible: { id: record-state, text: 'Запись' }
+    timeout: 5000
+
+# Отмена после трёх секунд спрашивает; «Продолжить запись» оставляет на экране.
+- tapOn: { id: record-cancel }
+- assertVisible: 'Удалить запись?'
+- tapOn: 'Продолжить запись'
+- assertVisible: { id: record-timer }
+
+# Стоп: запись встаёт в очередь, уходит на сервер и появляется в ленте.
+- tapOn: { id: record-stop }
+- extendedWaitUntil:
+    visible: 'Привет, ${NAME}.*'
+    timeout: 10000
+- extendedWaitUntil:
+    visible: 'Тихо \d{4}-\d{2}-\d{2} \d{2}-\d{2}'
+    timeout: 30000
+- takeScreenshot: 12-home-after
+- extendedWaitUntil:
+    visible: '(В очереди на разбор|Распознаём речь|Готовим итог|В записи не нашлось речи|.*задач.*)'
+    timeout: 60000
+- takeScreenshot: 13-processing
