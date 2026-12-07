@@ -33,3 +33,16 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => require('node:crypto').rando
 
 // Файлы очереди в тестах — в памяти (см. test/memoryFiles.ts).
 jest.mock('@/upload/native', () => require('./test/memoryFiles'));
+
+// Плеер в тестах: проверяем, что экран просит перемотать и играть; статус меняет сам тест.
+jest.mock('expo-audio', () => {
+  const player = { play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => undefined) };
+  const status = { playing: false, currentTime: 0, duration: 0, didJustFinish: false };
+  return {
+    useAudioPlayer: jest.fn(() => player),
+    useAudioPlayerStatus: jest.fn(() => status),
+    setAudioModeAsync: jest.fn(async () => undefined),
+    __player: player,
+    __status: status,
+  };
+});

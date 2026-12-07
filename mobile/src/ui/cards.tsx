@@ -16,7 +16,7 @@ const catColors: Record<string, string> = {
   Встречи: colors.sky,
 };
 
-function Category({ name }: { name: string }) {
+export function Category({ name }: { name: string }) {
   if (!name) return <View />;
   const c = catColors[name] ?? colors.muted;
   return (
@@ -31,7 +31,7 @@ function Meta({ children }: { children: string }) {
 }
 
 /** Полоска хода: доля 0..1. */
-function Progress({ value, label, color }: { value: number; label: string; color?: string }) {
+export function Progress({ value, label, color }: { value: number; label: string; color?: string }) {
   return (
     <View
       style={styles.processing}
@@ -55,16 +55,22 @@ function when(r: { recorded_at?: string | null; created_at: string; duration_sec
 }
 
 // Пока сервер не прислал долю, показываем типичную точку этапа.
-const stageValue = { queued: 0.08, transcribing: 0.35, analyzing: 0.8 } as const;
+export const stageValue = { queued: 0.08, transcribing: 0.35, analyzing: 0.8 } as const;
 
-export function RecordingCard({ r }: { r: RecordingSummary }) {
+export function RecordingCard({ r, onPress }: { r: RecordingSummary; onPress?: () => void }) {
   const accepted = r.task_counts?.accepted ?? 0;
   const suggested = r.task_counts?.suggested ?? 0;
   const tasks = accepted + suggested;
   const stage = r.status === 'queued' || r.status === 'transcribing' || r.status === 'analyzing' ? r.status : null;
 
   return (
-    <View style={styles.card} testID={`recording-${r.id}`}>
+    <Pressable
+      style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }]}
+      testID={`recording-${r.id}`}
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+    >
       <View style={styles.top}>
         <Category name={r.status === 'ready' ? r.category : ''} />
         <Meta>{when(r)}</Meta>
@@ -99,7 +105,7 @@ export function RecordingCard({ r }: { r: RecordingSummary }) {
           )}
         </>
       )}
-    </View>
+    </Pressable>
   );
 }
 
