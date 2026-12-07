@@ -3,10 +3,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError, call, type Schemas } from '@/api/client';
 import { useSession } from '@/auth/session';
+import type { TaskPatch } from '@/tasks/model';
 
 export type RecordingDetail = Schemas['RecordingDetail'];
-export type Task = Schemas['Task'];
-export type TaskPatch = { status?: Task['status']; due_at?: string | null };
+export type { Task, TaskPatch } from '@/tasks/model';
 
 export const POLL_MS = 4_000;
 
@@ -95,6 +95,7 @@ export function useRecording(id: string) {
           ? { kind: 'ready', rec: { ...s.rec, tasks: s.rec.tasks.map((x) => (x.id === task.id ? task : x)) } }
           : s,
       );
+      return task;
     },
   };
 

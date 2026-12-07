@@ -11,7 +11,10 @@
     "ios": {
       "bundleIdentifier": "app.tiho.recorder",
       "supportsTablet": false,
-      "config": { "usesNonExemptEncryption": false }
+      "config": { "usesNonExemptEncryption": false },
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Нужен, чтобы подключаться к серверу Тихо в домашней сети."
+      }
     },
     "android": {
       "package": "app.tiho.recorder",
@@ -68,7 +71,9 @@
         }
       ],
       "expo-background-task",
-      "expo-asset"
+      "expo-asset",
+      ["expo-notifications", { "enableRemoteNotifications": false }],
+      "./plugins/withLanHttp"
     ],
     "experiments": { "typedRoutes": true }
   }

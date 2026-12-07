@@ -136,13 +136,22 @@ make mobile-gen                      # типы клиента из contracts/op
 
 Адрес api задаётся при сборке: `EXPO_PUBLIC_TIHO_API_URL=http://192.168.1.20:8080 make mobile-ios`
 (по умолчанию `http://localhost:8080` — для симулятора). В сборке для разработки адрес меняется на экране кода.
-Для телефона в Wi-Fi нужны `TIHO_ALLOWED_HOSTS` и `TIHO_S3_PUBLIC_ENDPOINT` с LAN-адресом Mac (см. выше);
+Для телефона в Wi-Fi нужны `TIHO_ALLOWED_HOSTS` и `TIHO_S3_PUBLIC_ENDPOINT` с LAN-адресом Mac (см. выше) —
+`make stack-lan` подставит их сам (адрес — `ipconfig getifaddr en0`, свой — `LAN_IP=…`);
 Android-эмулятору хватит `adb reverse tcp:8080 tcp:8080 && adb reverse tcp:8333 tcp:8333`.
+
+Проверка на своих телефонах (телефон и Mac — в одной Wi-Fi, стек — `make stack-lan`):
+- **Android:** `make mobile-apk` — релизный APK `mobile/android/app/build/outputs/apk/release/app-release.apk`
+  с адресом `http://<LAN_IP>:8080`; поставить вручную. Подписан отладочным ключом — только для проверки.
+- **iPhone:** в `mobile/.env.local` (не в git) — `EXPO_PUBLIC_TIHO_API_URL=http://<LAN_IP>:8080`, затем
+  `cd mobile && npx expo prebuild -p ios`, открыть `ios/Tiho.xcworkspace`, выбрать свою команду в Signing,
+  схему Release и iPhone по проводу. Push-уведомлений нет, поэтому подойдёт и бесплатная личная команда.
 
 Сценарии на симуляторе — Maestro (`brew tap mobile-dev-inc/tap && brew install maestro`), против `make stack`:
 `MAESTRO_CLI_NO_ANALYTICS=1 maestro test -e CODE=<код> -e NAME=Маша mobile/e2e/sign-in.yaml` (вход) и
 `mobile/e2e/record.yaml` (запись и отправка; микрофон симулятора — микрофон Mac, код каждый раз новый),
-`mobile/e2e/card.yaml` (карточка и архив; меняет первую запись — только на тестовом пользователе).
+`mobile/e2e/card.yaml` (карточка и архив; меняет первую запись — только на тестовом пользователе),
+`mobile/e2e/tasks.yaml` (задачи, срок, календарь; принимает первую предложенную задачу).
 
 Все пароли в репозитории — только для локальной разработки. Переопределить: `cp deploy/.env.example deploy/.env`.
 

@@ -1,4 +1,6 @@
 COMPOSE := docker compose -f deploy/compose.yml
+# Адрес Mac в домашней сети — для телефона (make stack-lan, make mobile-apk).
+LAN_IP ?= $(shell ipconfig getifaddr en0 2>/dev/null || hostname -I 2>/dev/null | cut -d' ' -f1)
 # Инструменты (oapi-codegen, sqlc, golangci-lint) закреплены в backend/tools/go.mod.
 TOOL    := go tool -modfile=tools/go.mod
 # Для `make run` и `make migrate`: api нативно, база из `make up`. Переопределяется окружением.
@@ -141,6 +143,17 @@ mobile-ios: ## Собрать и запустить на iOS-симулятор�
 
 mobile-android: ## Собрать и запустить на Android (эмулятор или телефон по USB; api — make stack)
 	cd mobile && npx expo run:android
+
+stack-lan: ## make stack + доступ с телефона в той же Wi-Fi: api и S3 по адресу Mac в сети (LAN_IP=… — свой адрес)
+	TIHO_ALLOWED_HOSTS=localhost,127.0.0.1,$(LAN_IP) TIHO_S3_PUBLIC_ENDPOINT=http://$(LAN_IP):8333 \
+		$(COMPOSE) up -d --build --wait postgres rabbitmq seaweedfs api pipeline
+	$(COMPOSE) up seaweedfs-init
+	@echo "api для телефона: http://$(LAN_IP):8080"
+
+mobile-apk: ## Релизный APK для установки на Android вручную; сервер — http://LAN_IP:8080 (нужен make stack-lan)
+	cd mobile && EXPO_PUBLIC_TIHO_API_URL=http://$(LAN_IP):8080 npx expo prebuild -p android --clean --no-install
+	cd mobile/android && EXPO_PUBLIC_TIHO_API_URL=http://$(LAN_IP):8080 ./gradlew assembleRelease
+	@echo "APK: mobile/android/app/build/outputs/apk/release/app-release.apk (сервер http://$(LAN_IP):8080)"
 
 mobile-start: ## Только Metro для уже установленной сборки
 	cd mobile && npx expo start --dev-client

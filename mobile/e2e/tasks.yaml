@@ -1,0 +1,81 @@
+# Задачи, срок и календарь против настоящего api (make stack). Нужна запись с предложенными задачами.
+# Сценарий меняет данные: принимает первую предложенную задачу и ставит ей время 18:00 — только тестовый
+# пользователь. Если уведомления ещё не разрешены, отвечает «Разрешить» на объяснение и на системный запрос.
+#   MAESTRO_CLI_NO_ANALYTICS=1 maestro test --test-output-dir /tmp/tiho-e2e -e CODE=<8 цифр> -e NAME=Маша mobile/e2e/tasks.yaml
+appId: app.tiho.recorder
+name: Задачи и календарь
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible: 'Наговори — остальное сделаем мы'
+    timeout: 60000
+- tapOn: { id: onboarding-code }
+- tapOn: { id: 'key-${CODE[0]}' }
+- tapOn: { id: 'key-${CODE[1]}' }
+- tapOn: { id: 'key-${CODE[2]}' }
+- tapOn: { id: 'key-${CODE[3]}' }
+- tapOn: { id: 'key-${CODE[4]}' }
+- tapOn: { id: 'key-${CODE[5]}' }
+- tapOn: { id: 'key-${CODE[6]}' }
+- tapOn: { id: 'key-${CODE[7]}' }
+- extendedWaitUntil:
+    visible: 'Привет, ${NAME}.*'
+    timeout: 15000
+
+# Вкладка «Задачи»: группы по записям, фильтры.
+- tapOn: { id: tab-tasks }
+- extendedWaitUntil:
+    visible: { id: 'task-.*' }
+    timeout: 10000
+- takeScreenshot: 30-tasks
+- tapOn: { id: filter-suggested }
+- extendedWaitUntil:
+    visible: { id: 'task-accept-.*' }
+    timeout: 10000
+- tapOn: { id: 'task-accept-.*', index: 0 }
+- runFlow:
+    when:
+      visible: 'Напоминать о задачах?'
+    commands:
+      - takeScreenshot: 31-ask
+      - tapOn: 'Разрешить'
+- runFlow:
+    when:
+      visible: 'Не разрешать'
+    commands:
+      - tapOn: 'Разрешить'
+
+# Принятая задача: срок с временем.
+- tapOn: { id: filter-accepted }
+- extendedWaitUntil:
+    visible: { id: 'task-due-.*' }
+    timeout: 10000
+- takeScreenshot: 32-accepted
+- tapOn: { id: 'task-due-.*', index: 0 }
+- extendedWaitUntil:
+    visible: { id: due-save }
+    timeout: 5000
+- takeScreenshot: 33-due-sheet
+- tapOn: { id: 'due-time-18:00' }
+- tapOn: { id: due-save }
+- extendedWaitUntil:
+    visible: '.*18:00.*'
+    timeout: 10000
+- takeScreenshot: 34-due-set
+
+# «▶» открывает запись на моменте задачи.
+- tapOn: { id: 'task-jump-.*', index: 0 }
+- extendedWaitUntil:
+    visible: { id: card-title }
+    timeout: 10000
+- takeScreenshot: 35-card-at-moment
+- tapOn: 'Назад'
+
+# Календарь: месяц с точками и напоминания дня.
+- tapOn: { id: tab-calendar }
+- extendedWaitUntil:
+    visible: { id: month-title }
+    timeout: 10000
+- takeScreenshot: 36-calendar
