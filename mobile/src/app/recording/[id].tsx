@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 
 import { ApiError, type Schemas } from '@/api/client';
@@ -10,7 +10,9 @@ import { formatClock } from '@/lib/recording';
 import { Player } from '@/recording/Player';
 import { Summary, Tasks, Transcript, visibleTasks } from '@/recording/sections';
 import { usePlayback } from '@/recording/usePlayback';
-import { isBusy, type RecordingDetail, useRecording } from '@/recording/useRecording';
+import { isBusy, type RecordingDetail, type Task, useRecording } from '@/recording/useRecording';
+import { afterTaskChange, remindersChanged } from '@/reminders';
+import { DueSheet } from '@/tasks/DueSheet';
 import { colors, font, radius, type } from '@/theme';
 import { Category, Progress, stageValue } from '@/ui/cards';
 import { Icon } from '@/ui/icons';
@@ -23,7 +25,9 @@ type Panel = null | 'more' | 'rename' | 'category' | 'models';
 const back = () => (router.canGoBack() ? router.back() : router.replace('/home'));
 
 export default function RecordingScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // t — секунда записи: «▶ 0:41» из задач, календаря или напоминания открывает карточку на этом моменте.
+  const { id, t: at } = useLocalSearchParams<{ id: string; t?: string }>();
+  const startAt = at != null && Number.isFinite(Number(at)) ? Math.max(0, Number(at)) : null;
   const { state, actions } = useRecording(id);
 
   return (
@@ -41,7 +45,7 @@ export default function RecordingScreen() {
           </Txt>
         </View>
       )}
-      {state.kind === 'ready' && <Card rec={state.rec} actions={actions} />}
+      {state.kind === 'ready' && <Card rec={state.rec} actions={actions} startAt={startAt} />}
     </Screen>
   );
 }
@@ -54,11 +58,28 @@ function BackButton() {
   );
 }
 
-function Card({ rec, actions }: { rec: RecordingDetail; actions: ReturnType<typeof useRecording>['actions'] }) {
+function Card({
+  rec,
+  actions,
+  startAt,
+}: {
+  rec: RecordingDetail;
+  actions: ReturnType<typeof useRecording>['actions'];
+  startAt: number | null;
+}) {
   const { state: session } = useSession();
   const categories = session.status === 'signedIn' ? (session.me?.categories ?? []) : [];
   const pb = usePlayback(rec);
-  const [tab, setTab] = useState<Tab>('summary');
+  const [tab, setTab] = useState<Tab>(startAt != null ? 'tasks' : 'summary');
+  const [dueTask, setDueTask] = useState<Task | null>(null);
+  const started = useRef(false);
+
+  // Открыли на моменте задачи — включаем запись с него, как только готов плеер (один раз).
+  useEffect(() => {
+    if (startAt == null || !pb.ready || started.current) return;
+    started.current = true;
+    void pb.jump(startAt);
+  }, [startAt, pb]);
   const [panel, setPanel] = useState<Panel>(null);
   const [favorite, setFavorite] = useState<boolean | null>(null); // ждём ответа сервера
   const [models, setModels] = useState<Schemas['ModelPreset'][]>([]);
@@ -69,6 +90,10 @@ function Card({ rec, actions }: { rec: RecordingDetail; actions: ReturnType<type
     Alert.alert(t.card.actionFailed);
   };
   const run = (p: Promise<unknown>) => p.catch(fail);
+  const patchTask = (taskId: string, body: Parameters<typeof actions.patchTask>[1]) =>
+    actions.patchTask(taskId, body).then((task) => afterTaskChange(task), fail);
+  // Запись ушла в корзину, вернулась или удалена — её задачи пропали из напоминаний или вернулись.
+  const changed = <T,>(p: Promise<T>) => p.then((v) => (remindersChanged(), v));
 
   const fav = favorite ?? rec.favorite;
   const toggleFavorite = async () => {
@@ -115,7 +140,7 @@ function Card({ rec, actions }: { rec: RecordingDetail; actions: ReturnType<type
   const hasTranscript = !!rec.transcript || rec.segments.length > 0;
   const more: SheetItem[] = trashed
     ? [
-        { label: t.card.restore, onPress: () => void run(actions.restore()), testID: 'action-restore' },
+        { label: t.card.restore, onPress: () => void run(changed(actions.restore())), testID: 'action-restore' },
         {
           label: t.card.deleteForever,
           tone: 'danger',
@@ -126,7 +151,7 @@ function Card({ rec, actions }: { rec: RecordingDetail; actions: ReturnType<type
               {
                 text: t.card.delete,
                 style: 'destructive',
-                onPress: () => void actions.remove().then(back, fail),
+                onPress: () => void changed(actions.remove()).then(back, fail),
               },
             ]),
         },
@@ -159,7 +184,7 @@ function Card({ rec, actions }: { rec: RecordingDetail; actions: ReturnType<type
           label: t.card.trash,
           tone: 'danger' as const,
           testID: 'action-trash',
-          onPress: () => void actions.trash().then(back, fail),
+          onPress: () => void changed(actions.trash()).then(back, fail),
         },
       ];
 
@@ -199,7 +224,7 @@ function Card({ rec, actions }: { rec: RecordingDetail; actions: ReturnType<type
         {trashed && (
           <View style={styles.banner}>
             <Txt style={[type.small, { flex: 1 }]}>{t.card.inTrash}</Txt>
-            <Pressable onPress={() => void run(actions.restore())} accessibilityRole="button" hitSlop={8}>
+            <Pressable onPress={() => void run(changed(actions.restore()))} accessibilityRole="button" hitSlop={8}>
               <Txt style={styles.link}>{t.card.restore}</Txt>
             </Pressable>
           </View>
@@ -264,8 +289,9 @@ function Card({ rec, actions }: { rec: RecordingDetail; actions: ReturnType<type
         {tab === 'tasks' && (
           <Tasks
             tasks={rec.tasks}
-            onPatch={(taskId, body) => void run(actions.patchTask(taskId, body))}
+            onPatch={(taskId, body) => void patchTask(taskId, body)}
             onJump={(s) => void pb.jump(s)}
+            onEditDue={setDueTask}
             canJump={pb.ready}
           />
         )}
@@ -275,6 +301,11 @@ function Card({ rec, actions }: { rec: RecordingDetail; actions: ReturnType<type
       </ScrollView>
 
       <Sheet visible={panel === 'more'} onClose={() => setPanel(null)} items={more} />
+      <DueSheet
+        task={dueTask}
+        onClose={() => setDueTask(null)}
+        onSave={(task, body) => void patchTask(task.id, body)}
+      />
       <Sheet
         visible={panel === 'category'}
         onClose={() => setPanel(null)}

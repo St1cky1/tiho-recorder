@@ -46,3 +46,30 @@ jest.mock('expo-audio', () => {
     __status: status,
   };
 });
+
+// Локальные уведомления в тестах: расписание — словарь в памяти; `__respond` имитирует тап по уведомлению.
+jest.mock('expo-notifications', () => {
+  const scheduled = new Map<string, { identifier: string; content: unknown; trigger: unknown }>();
+  const listeners = new Set<(mockRes: unknown) => void>();
+  return {
+    AndroidImportance: { HIGH: 4 },
+    SchedulableTriggerInputTypes: { DATE: 'date' },
+    setNotificationHandler: jest.fn(),
+    getPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true, status: 'granted' })),
+    requestPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true, status: 'granted' })),
+    setNotificationChannelAsync: jest.fn(async () => null),
+    getAllScheduledNotificationsAsync: jest.fn(async () => [...scheduled.values()]),
+    scheduleNotificationAsync: jest.fn(async (mockReq: { identifier: string; content: unknown; trigger: unknown }) => {
+      scheduled.set(mockReq.identifier, mockReq);
+      return mockReq.identifier;
+    }),
+    cancelScheduledNotificationAsync: jest.fn(async (mockId: string) => void scheduled.delete(mockId)),
+    getLastNotificationResponse: jest.fn(() => null),
+    addNotificationResponseReceivedListener: jest.fn((fn: (mockRes: unknown) => void) => {
+      listeners.add(fn);
+      return { remove: () => listeners.delete(fn) };
+    }),
+    __scheduled: scheduled,
+    __respond: (mockRes: unknown) => listeners.forEach((fn) => fn(mockRes)),
+  };
+});

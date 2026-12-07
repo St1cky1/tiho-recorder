@@ -29,7 +29,7 @@ export function formatDue(iso: string, hasTime: boolean, now = new Date(), local
   let date: string;
   if (diff === 0) date = t.due.today;
   else if (diff === 1) date = t.due.tomorrow;
-  else if (diff > 1 && diff < 7) date = d.toLocaleDateString(locale, { weekday: 'short' });
+  else if (diff > 1 && diff < 7) date = d.toLocaleDateString(locale, { weekday: 'short' }).toLowerCase();
   else {
     const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' };
     if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
@@ -37,3 +37,22 @@ export function formatDue(iso: string, hasTime: boolean, now = new Date(), local
   }
   return hasTime ? `${date}, ${time}` : date;
 }
+
+/** День без времени: «сегодня», «вчера», «3 декабря» (с годом для прошлых лет). */
+export function formatDay(iso: string, now = new Date(), locale = 'ru-RU'): string {
+  const d = new Date(iso);
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86_400_000);
+  if (diff === 0) return t.due.today;
+  if (diff === 1) return t.due.yesterday;
+  const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' };
+  if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+  return d.toLocaleDateString(locale, opts);
+}
+
+/** «Пятница, 4 декабря» для выбранного дня календаря. */
+export const formatDayTitle = (d: Date, locale = 'ru-RU') => formatToday(d, locale);
+
+/** «10:00» по местному времени. */
+export const formatTime = (iso: string, locale = 'ru-RU') =>
+  new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });

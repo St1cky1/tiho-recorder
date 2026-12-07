@@ -1,4 +1,19 @@
 // Строки интерфейса. Пока только русский; другой язык — файл с тем же типом `Strings`.
+const months = [
+  'январь',
+  'февраль',
+  'март',
+  'апрель',
+  'май',
+  'июнь',
+  'июль',
+  'август',
+  'сентябрь',
+  'октябрь',
+  'ноябрь',
+  'декабрь',
+];
+
 export const ru = {
   onboarding: {
     slides: [
@@ -105,8 +120,50 @@ export const ru = {
     } as Record<string, string>,
   },
   tabs: { home: 'Главная', tasks: 'Задачи', record: 'Запись', calendar: 'Календарь', menu: 'Меню' },
-  tasks: { title: 'Задачи', soon: 'Задачи из записей появятся здесь.' },
-  calendar: { title: 'Календарь', soon: 'Здесь будут напоминания по дням.' },
+  tasks: {
+    title: 'Задачи',
+    all: 'Все',
+    suggested: 'Предложено',
+    accepted: 'Принято',
+    empty: 'Задач пока нет. Они появятся, когда в записи прозвучит, что нужно сделать.',
+    emptyFilter: 'Здесь пусто.',
+    loadFailed: 'Не удалось загрузить задачи.',
+    openRecording: (title: string) => `Открыть запись «${title}»`,
+    untitled: 'Без названия',
+    addDue: '+ срок',
+    dueLabel: (due: string) => `Срок: ${due}. Изменить`,
+    dueTitle: 'Срок задачи',
+    noTime: 'Без времени',
+    saveDue: 'Сохранить срок',
+    clearDue: 'Убрать срок',
+  },
+  calendar: {
+    title: 'Календарь',
+    months,
+    month: (m: number, y: number) => {
+      const name = months[m]!;
+      return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${y}`;
+    },
+    weekdays: ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'],
+    prev: 'Предыдущий месяц',
+    next: 'Следующий месяц',
+    dayLabel: (d: Date) => d.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' }),
+    hasReminders: 'есть напоминания',
+    allDay: 'весь день',
+    empty: 'В этот день напоминаний нет.',
+    hint: 'Здесь — принятые задачи со сроком. Тихо напомнит о них уведомлением.',
+    from: (title: string) => `из «${title}»`,
+    loadFailed: 'Не удалось загрузить напоминания.',
+  },
+  reminders: {
+    askTitle: 'Напоминать о задачах?',
+    askText: 'Тихо пришлёт уведомление, когда подойдёт срок принятой задачи. Напоминания ставятся на телефоне.',
+    notNow: 'Не сейчас',
+    allow: 'Разрешить',
+    channel: 'Напоминания о задачах',
+    from: (title: string) => `из «${title}»`,
+    fallback: 'Напоминание из записи',
+  },
   record: {
     live: 'Запись',
     paused: 'Пауза',
@@ -150,7 +207,7 @@ export const ru = {
     today: (time: string) => `сегодня, ${time}`,
     yesterday: (time: string) => `вчера, ${time}`,
   },
-  due: { today: 'сегодня', tomorrow: 'завтра' },
+  due: { today: 'сегодня', tomorrow: 'завтра', yesterday: 'вчера' },
   card: {
     back: 'Назад',
     favorite: 'В избранное',
@@ -173,7 +230,7 @@ export const ru = {
     accept: 'Принять',
     dismiss: 'Отклонить',
     done: 'Готово',
-    jump: (at: string) => `▶ ${at}`,
+    jump: (at: string) => `▶\uFE0E ${at}`, // \uFE0E: iOS иначе рисует ▶ синим эмодзи
     jumpLabel: (at: string) => `Слушать с ${at}`,
     markDone: 'Отметить выполненной',
     markOpen: 'Вернуть в работу',
