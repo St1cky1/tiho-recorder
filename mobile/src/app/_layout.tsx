@@ -6,6 +6,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SessionProvider, useSession } from '@/auth/session';
 import { colors } from '@/theme';
+import '@/upload/background'; // фоновая задача объявляется при загрузке бандла
+import { useUploadDriver } from '@/upload/useUploadDriver';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -26,6 +28,7 @@ function RootNavigator() {
   const { state } = useSession();
   const loading = state.status === 'loading';
   const signedIn = state.status === 'signedIn';
+  useUploadDriver();
 
   useEffect(() => {
     if (!loading) void SplashScreen.hideAsync().catch(() => undefined);

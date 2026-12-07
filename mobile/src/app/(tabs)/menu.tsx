@@ -93,7 +93,7 @@ export default function Menu() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16, paddingTop: 8, gap: 12 },
+  content: { padding: 16, paddingTop: 20, paddingBottom: 48, gap: 12 },
   card: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: 16, gap: 4 },
   name: { ...font(700), fontSize: 17 },
   device: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },

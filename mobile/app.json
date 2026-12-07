@@ -58,7 +58,17 @@
             ]
           }
         }
-      ]
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Нужен, чтобы записывать голосовые заметки, когда ты нажимаешь кнопку записи.",
+          "enableBackgroundRecording": true,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      "expo-background-task",
+      "expo-asset"
     ],
     "experiments": { "typedRoutes": true }
   }

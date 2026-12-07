@@ -60,11 +60,72 @@ export const ru = {
     uploadFormats: 'mp3 · m4a · ogg',
     recent: 'Последние',
     empty: 'Здесь появятся выжимки твоих записей.',
+    loadFailed: 'Не удалось обновить список. Потяни вниз, чтобы попробовать ещё раз.',
+    pickFailed: 'Не удалось открыть файл.',
+    tooBig: (mb: number) => `Файл больше ${mb} МБ — такой не загрузить.`,
+    notAudio: 'Это не аудиофайл. Подойдут mp3, m4a, ogg, wav и другие.',
+  },
+  queue: {
+    waiting: 'Ждёт отправки',
+    sending: (pct: number) => `Отправляем · ${pct}%`,
+    noNetwork: 'Ждёт сети — отправим сами',
+    retrySoon: 'Не получилось, попробуем ещё раз',
+    retry: 'Повторить',
+    remove: 'Удалить',
+    removeTitle: 'Удалить запись с телефона?',
+    removeText: 'Она ещё не отправлена — восстановить её не получится.',
+    errors: {
+      file_too_large: 'Файл больше допустимого размера',
+      audio_too_long: 'Запись длиннее допустимого',
+      unsupported_media: 'Такой формат не поддерживается',
+      validation_error: 'Сервер не принял файл',
+      file_missing: 'Файл пропал с телефона',
+    } as Record<string, string>,
+    failed: 'Не удалось отправить',
+  },
+  feed: {
+    untitled: 'Новая запись',
+    queued: 'В очереди на разбор',
+    transcribing: 'Распознаём речь',
+    analyzing: 'Готовим итог',
+    canceled: 'Обработка остановлена',
+    tasks: (n: number) =>
+      n % 10 === 1 && n % 100 !== 11
+        ? 'задача'
+        : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100)
+          ? 'задачи'
+          : 'задач',
+    errors: {
+      audio_unreadable: 'Не удалось прочитать аудио',
+      audio_too_long: 'Запись длиннее допустимого',
+      no_speech: 'В записи не нашлось речи',
+      analysis_failed: 'Расшифровка готова, итог не получился',
+      internal: 'Не удалось обработать запись',
+    } as Record<string, string>,
   },
   tabs: { home: 'Главная', tasks: 'Задачи', record: 'Запись', calendar: 'Календарь', menu: 'Меню' },
   tasks: { title: 'Задачи', soon: 'Задачи из записей появятся здесь.' },
   calendar: { title: 'Календарь', soon: 'Здесь будут напоминания по дням.' },
-  record: { title: 'Запись', soon: 'Запись с телефона — в следующем обновлении.', close: 'Закрыть' },
+  record: {
+    live: 'Запись',
+    paused: 'Пауза',
+    hint: 'Можно заблокировать экран —\nзапись продолжится.',
+    cancel: 'Отмена',
+    pause: 'Пауза',
+    resume: 'Продолжить',
+    stop: 'Остановить и отправить',
+    discardTitle: 'Удалить запись?',
+    discardText: 'Она не сохранится и не отправится.',
+    discard: 'Удалить',
+    keep: 'Продолжить запись',
+    deniedTitle: 'Нужен доступ к микрофону',
+    deniedText: 'Разреши его в настройках — иначе записать не получится.',
+    openSettings: 'Открыть настройки',
+    close: 'Закрыть',
+    limitSoon: 'Через минуту запись остановится сама — это предел длины.',
+    failed: 'Не удалось начать запись. Закрой экран и попробуй ещё раз.',
+    saving: 'Сохраняем…',
+  },
   menu: {
     title: 'Меню',
     profile: 'Профиль',
@@ -88,7 +149,7 @@ export const ru = {
     today: (time: string) => `сегодня, ${time}`,
     yesterday: (time: string) => `вчера, ${time}`,
   },
-  common: { back: 'Назад', retry: 'Повторить' },
+  common: { back: 'Назад', retry: 'Повторить', cancel: 'Отмена' },
 };
 
 export type Strings = typeof ru;

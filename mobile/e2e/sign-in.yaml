@@ -6,6 +6,7 @@ name: Вход по коду
 - launchApp:
     clearState: true
     clearKeychain: true
+    permissions: { microphone: allow }
 - extendedWaitUntil:
     visible: 'Наговори — остальное сделаем мы'
     timeout: 60000
@@ -45,10 +46,20 @@ name: Вход по коду
     visible: 'это устройство'
     timeout: 10000
 - takeScreenshot: 05-menu
+# Экран записи: запись начинается сразу; отмена в первые секунды — без вопросов.
 - tapOn: { id: tab-record }
-- assertVisible: 'Запись.*'
+- extendedWaitUntil:
+    visible: { id: record-timer }
+    timeout: 10000
 - takeScreenshot: 06-record
-- tapOn: Закрыть
+- tapOn: { id: record-cancel }
+# Если симулятор медленный и прошло больше 3 с, приложение переспросит.
+- runFlow:
+    when:
+      visible: 'Удалить запись?'
+    commands:
+      - tapOn: 'Удалить'
+- assertVisible: 'это устройство' # вернулись туда, откуда открыли запись
 # Перезапуск: сеанс восстанавливается из SecureStore.
 - stopApp
 - launchApp
@@ -57,6 +68,9 @@ name: Вход по коду
     timeout: 60000
 # Выход: снова экран кода.
 - tapOn: { id: tab-menu }
+- scrollUntilVisible:
+    element: { id: sign-out }
+    direction: DOWN
 - tapOn: { id: sign-out }
 - tapOn: Выйти
 - extendedWaitUntil:

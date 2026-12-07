@@ -44,7 +44,7 @@ export function font(weight: Weight = 400): TextStyle {
 }
 
 export const type = {
-  h1: { ...font(800), fontSize: 24, letterSpacing: -0.5, color: colors.text },
+  h1: { ...font(800), fontSize: 24, lineHeight: 32, letterSpacing: -0.5, color: colors.text },
   h2: { ...font(800), fontSize: 22, letterSpacing: -0.2, color: colors.text },
   body: { ...font(500), fontSize: 15, lineHeight: 22, color: colors.text },
   small: { ...font(500), fontSize: 13, lineHeight: 19, color: colors.muted },

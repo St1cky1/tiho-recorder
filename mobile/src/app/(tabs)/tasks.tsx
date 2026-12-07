@@ -17,6 +17,6 @@ export default function Tasks() {
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 16, paddingTop: 8, gap: 14 },
+  screen: { padding: 16, paddingTop: 20, gap: 14 },
   empty: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: 24 },
 });
