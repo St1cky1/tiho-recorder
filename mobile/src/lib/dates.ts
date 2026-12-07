@@ -19,3 +19,21 @@ export function formatWhen(iso: string, now = new Date(), locale = 'ru-RU'): str
   if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
   return `${d.toLocaleDateString(locale, opts)}, ${time}`;
 }
+
+/** Срок задачи: «20 декабря», «завтра, 10:00», «пт, 10:00» на этой неделе. */
+export function formatDue(iso: string, hasTime: boolean, now = new Date(), locale = 'ru-RU'): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(d) - day(now)) / 86_400_000);
+  let date: string;
+  if (diff === 0) date = t.due.today;
+  else if (diff === 1) date = t.due.tomorrow;
+  else if (diff > 1 && diff < 7) date = d.toLocaleDateString(locale, { weekday: 'short' });
+  else {
+    const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' };
+    if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+    date = d.toLocaleDateString(locale, opts);
+  }
+  return hasTime ? `${date}, ${time}` : date;
+}

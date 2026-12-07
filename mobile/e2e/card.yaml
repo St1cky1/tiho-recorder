@@ -1,0 +1,94 @@
+# Карточка записи и архив против настоящего api (make stack). Нужна хотя бы одна готовая запись у пользователя
+# (например, после e2e/record.yaml с распознаванием и разбором).
+# Сценарий меняет первую запись в ленте: ставит в избранное и переименовывает в «Maestro card check» —
+# запускать на тестовом пользователе.
+#   MAESTRO_CLI_NO_ANALYTICS=1 maestro test --test-output-dir /tmp/tiho-e2e -e CODE=<8 цифр> -e NAME=Маша mobile/e2e/card.yaml
+appId: app.tiho.recorder
+name: Карточка записи и архив
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible: 'Наговори — остальное сделаем мы'
+    timeout: 60000
+- tapOn: { id: onboarding-code }
+- tapOn: { id: 'key-${CODE[0]}' }
+- tapOn: { id: 'key-${CODE[1]}' }
+- tapOn: { id: 'key-${CODE[2]}' }
+- tapOn: { id: 'key-${CODE[3]}' }
+- tapOn: { id: 'key-${CODE[4]}' }
+- tapOn: { id: 'key-${CODE[5]}' }
+- tapOn: { id: 'key-${CODE[6]}' }
+- tapOn: { id: 'key-${CODE[7]}' }
+- extendedWaitUntil:
+    visible: 'Привет, ${NAME}.*'
+    timeout: 15000
+
+# Карточка: итог, плеер, задачи, текст.
+- tapOn: { id: 'recording-.*', index: 0 }
+- extendedWaitUntil:
+    visible: { id: card-title }
+    timeout: 10000
+- takeScreenshot: 20-card
+- tapOn: { id: player-toggle }
+- extendedWaitUntil:
+    visible: '00:0[2-9]'
+    timeout: 10000
+- takeScreenshot: 21-playing
+- tapOn: { id: player-toggle }
+- tapOn: { id: tab-tasks }
+- takeScreenshot: 22-tasks
+- runFlow:
+    when:
+      visible: 'ПРЕДЛОЖЕНО'
+    commands:
+      - tapOn: { id: 'task-accept-.*', index: 0 }
+      - takeScreenshot: 23-accepted
+- tapOn: { id: tab-text }
+- tapOn: { id: segment-0 }
+- takeScreenshot: 24-text
+- tapOn: { id: player-toggle }
+
+# Избранное и переименование.
+# Звезда переключает избранное; если запись уже там (прошлый прогон) — снимаем и ставим снова.
+- runFlow:
+    when:
+      visible: 'Убрать из избранного'
+    commands:
+      - tapOn: { id: card-favorite }
+      - assertVisible: 'В избранное'
+- tapOn: { id: card-favorite }
+- assertVisible: 'Убрать из избранного'
+- tapOn: { id: card-more }
+- tapOn: { id: action-rename }
+- extendedWaitUntil:
+    visible: { id: rename-input }
+    timeout: 5000
+- eraseText: 200
+- inputText: 'Maestro card check' # Maestro на iOS не вводит кириллицу
+- tapOn: { id: rename-save }
+- extendedWaitUntil:
+    visible: 'Maestro card check'
+    timeout: 5000
+- takeScreenshot: 25-renamed
+- tapOn: 'Назад'
+
+# Архив: избранное, поиск.
+- tapOn: { id: home-all }
+- extendedWaitUntil:
+    visible: 'Все записи.*'
+    timeout: 5000
+- tapOn: { id: chip-favorites }
+# Карточка — кнопка: VoiceOver читает её одной фразой, поэтому ищем по части текста.
+- extendedWaitUntil:
+    visible: '.*Maestro card check.*'
+    timeout: 5000
+- takeScreenshot: 26-archive-favorites
+- tapOn: { id: chip-all }
+- tapOn: { id: archive-search }
+- inputText: 'Maestro'
+- extendedWaitUntil:
+    visible: '.*Maestro card check.*'
+    timeout: 10000
+- takeScreenshot: 27-archive-search

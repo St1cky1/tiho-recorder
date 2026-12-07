@@ -103,7 +103,19 @@ export default function Home() {
           <Txt style={[type.small, { marginLeft: 'auto', fontSize: 12 }]}>{t.home.uploadFormats}</Txt>
         </Pressable>
 
-        <Txt style={type.label}>{t.home.recent}</Txt>
+        <View style={styles.section}>
+          <Txt style={type.label}>{t.home.recent}</Txt>
+          <Pressable
+            testID="home-all"
+            onPress={() => router.push('/archive')}
+            accessibilityRole="button"
+            hitSlop={10}
+            style={styles.allLink}
+          >
+            <Txt style={[type.label, { color: colors.mint }]}>{t.home.all}</Txt>
+            <Icon name="chevron" size={14} color={colors.mint} strokeWidth={2.2} />
+          </Pressable>
+        </View>
         {pending.map((i) => (
           <QueueCard
             key={i.id}
@@ -114,7 +126,11 @@ export default function Home() {
           />
         ))}
         {items.map((r) => (
-          <RecordingCard key={r.id} r={r} />
+          <RecordingCard
+            key={r.id}
+            r={r}
+            onPress={() => router.push({ pathname: '/recording/[id]', params: { id: r.id } })}
+          />
         ))}
         {recent.failed && <Txt style={[type.small, { textAlign: 'center' }]}>{t.home.loadFailed}</Txt>}
         {empty && (
@@ -152,4 +168,6 @@ const styles = StyleSheet.create({
   },
   uploadText: { ...font(600), fontSize: 13 },
   empty: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: 24 },
+  section: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  allLink: { flexDirection: 'row', alignItems: 'center', gap: 2 },
 });

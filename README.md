@@ -141,7 +141,8 @@ Android-эмулятору хватит `adb reverse tcp:8080 tcp:8080 && adb re
 
 Сценарии на симуляторе — Maestro (`brew tap mobile-dev-inc/tap && brew install maestro`), против `make stack`:
 `MAESTRO_CLI_NO_ANALYTICS=1 maestro test -e CODE=<код> -e NAME=Маша mobile/e2e/sign-in.yaml` (вход) и
-`mobile/e2e/record.yaml` (запись и отправка; микрофон симулятора — микрофон Mac, код каждый раз новый).
+`mobile/e2e/record.yaml` (запись и отправка; микрофон симулятора — микрофон Mac, код каждый раз новый),
+`mobile/e2e/card.yaml` (карточка и архив; меняет первую запись — только на тестовом пользователе).
 
 Все пароли в репозитории — только для локальной разработки. Переопределить: `cp deploy/.env.example deploy/.env`.
 

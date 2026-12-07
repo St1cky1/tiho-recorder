@@ -5,7 +5,7 @@ export type Handler = (req: { body: unknown; headers: Headers; url: URL }) => {
   headers?: Record<string, string>;
 };
 
-export type Logged = { method: string; path: string; body: unknown; headers: Headers };
+export type Logged = { method: string; path: string; body: unknown; headers: Headers; url?: URL };
 
 export function fakeServer(routes: Record<string, Handler>) {
   const log: Logged[] = [];
@@ -14,7 +14,7 @@ export function fakeServer(routes: Record<string, Handler>) {
     const key = `${input.method} ${url.pathname}`;
     const text = input.method === 'GET' || input.method === 'DELETE' ? '' : await input.text();
     const body = text ? JSON.parse(text) : undefined;
-    log.push({ method: input.method, path: url.pathname, body, headers: input.headers });
+    log.push({ method: input.method, path: url.pathname, body, headers: input.headers, url });
     const handler = routes[key];
     if (!handler) return json(404, { error: { code: 'not_found', message: key } });
     const res = handler({ body, headers: input.headers, url });

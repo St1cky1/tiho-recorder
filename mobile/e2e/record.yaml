@@ -49,10 +49,10 @@ name: Запись и отправка
     visible: 'Привет, ${NAME}.*'
     timeout: 10000
 - extendedWaitUntil:
-    visible: 'Тихо \d{4}-\d{2}-\d{2} \d{2}-\d{2}'
+    visible: '.*Тихо \d{4}-\d{2}-\d{2} \d{2}-\d{2}.*'
     timeout: 30000
 - takeScreenshot: 12-home-after
 - extendedWaitUntil:
-    visible: '(В очереди на разбор|Распознаём речь|Готовим итог|В записи не нашлось речи|.*задач.*)'
+    visible: '.*(В очереди на разбор|Распознаём речь|Готовим итог|В записи не нашлось речи|задач).*'
     timeout: 60000
 - takeScreenshot: 13-processing
